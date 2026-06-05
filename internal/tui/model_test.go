@@ -1,0 +1,233 @@
+package tui
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"alpha-force-cli/internal/config"
+	"alpha-force-cli/internal/game"
+	lan "alpha-force-cli/internal/net"
+)
+
+func TestMenuViewShowsRequiredEntries(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	model = updated.(Model)
+
+	view := model.View()
+	for _, entry := range []string{"Solo Mode", "Create Room", "Join Room"} {
+		if !strings.Contains(view, entry) {
+			t.Fatalf("menu view missing %q:\n%s", entry, view)
+		}
+	}
+}
+
+func TestViewShowsResizeMessageWhenTerminalIsTooSmall(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 99, Height: 31})
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "Resize terminal") {
+		t.Fatalf("small terminal view should ask user to resize:\n%s", view)
+	}
+	if !strings.Contains(view, "100x32") {
+		t.Fatalf("small terminal view should mention minimum size:\n%s", view)
+	}
+}
+
+func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Nickname = "Ace"
+	model := NewModel(settings, nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	model = updated.(Model)
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	view := model.View()
+	for _, want := range []string{"Solo Mode", "#", "+", "@", "Ace", "Health", "Ammo", "Eliminations", "Outcome", "Computer Opponents", "Event Log", "Legend", "@ Player", "C Computer Opponent"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("solo mode view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestSoloModeFireReloadAndTracerRender(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Nickname = "Ace"
+	model := NewModel(settings, nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	model = updated.(Model)
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	model.match.SetLocalAim(model.match.LocalPlayer().Aim.Rotate(2))
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "*") {
+		t.Fatalf("solo mode should render shot tracer after fire:\n%s", view)
+	}
+	if !strings.Contains(view, "Ammo: 7/8") {
+		t.Fatalf("solo mode should update ammo after fire:\n%s", view)
+	}
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	model = updated.(Model)
+	view = model.View()
+	if !strings.Contains(view, "Reloading") {
+		t.Fatalf("solo mode should show reload state:\n%s", view)
+	}
+}
+
+func TestJoinRoomAcceptsHostAndPortInput(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.DefaultPort = 45678
+	model := NewModel(settings, nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	model = updated.(Model)
+
+	model.menuCursor = 2
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "Host IP") || !strings.Contains(view, "127.0.0.1") {
+		t.Fatalf("join room should ask for host IP:\n%s", view)
+	}
+
+	model.input.SetValue("192.168.1.20")
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	view = model.View()
+	if !strings.Contains(view, "Host Port") || !strings.Contains(view, "45678") {
+		t.Fatalf("join room should ask for host port:\n%s", view)
+	}
+}
+
+func TestClientLobbyCannotStartMatch(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenLobby
+	model.lobbyRole = lobbyRoleClient
+	model.lobby = lan.LobbyState{
+		Players: []lan.Player{
+			{Nickname: "Host", Host: true},
+			{Nickname: "Guest"},
+		},
+	}
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	if !strings.Contains(model.status, "Only the Host Player can start") {
+		t.Fatalf("client lobby start status = %q", model.status)
+	}
+}
+
+func TestOnlineMatchViewRendersSnapshotNicknamesAndDoesNotPredictMovement(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.onlineLocalID = "p1"
+	model.onlineSnapshot = &game.OnlineSnapshot{
+		Map: game.Map{
+			Width:  5,
+			Height: 4,
+			Tiles: []game.Tile{
+				game.TileWall, game.TileWall, game.TileWall, game.TileWall, game.TileWall,
+				game.TileWall, game.TileFloor, game.TileFloor, game.TileFloor, game.TileWall,
+				game.TileWall, game.TileFloor, game.TileHalfCover, game.TileFloor, game.TileWall,
+				game.TileWall, game.TileWall, game.TileWall, game.TileWall, game.TileWall,
+			},
+		},
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "host", Nickname: "HostPlay", Position: game.Position{X: 1, Y: 1}, Aim: game.DirectionEast, Alive: true, Health: game.StartingHealth, AmmoCurrent: 7, AmmoMax: game.BasicRifleMagazineSize, Eliminations: 1},
+			{ID: "p1", Nickname: "LongNick", Position: game.Position{X: 2, Y: 2}, Aim: game.DirectionNorth, Alive: true, Health: game.StartingHealth - game.BasicRifleDamage, AmmoCurrent: 6, AmmoMax: game.BasicRifleMagazineSize, Reloading: true},
+		},
+		Computers: []game.OnlineComputerSnapshot{
+			{ID: "cpu-1", Nickname: "CPU-1", Position: game.Position{X: 3, Y: 1}, Aim: game.DirectionWest, Alive: true, Health: game.StartingHealth, AmmoCurrent: 8, AmmoMax: 8},
+		},
+		Tracers:    []game.Tracer{{Cells: []game.Position{{X: 2, Y: 1}}}},
+		Events:     []string{"HostPlay hit CPU-1 for 25."},
+		Connection: "Connected",
+	}
+
+	view := model.View()
+	for _, want := range []string{"Online Room Mode", "HostPlay", "LongNick", "CPU-1", "C", "*", "Connection: Connected", "Health: 75/100", "Ammo: 6/8", "Reloading", "Eliminations", "Event Log", "HostPlay hit CPU-1 for 25.", "Legend", "@ Host Player", "P Player", "C Computer Opponent", "* LongNick", "CPU CPU-1"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("online view missing %q:\n%s", want, view)
+		}
+	}
+	if !strings.Contains(view, "Space/F fire") || !strings.Contains(view, "R reload") {
+		t.Fatalf("online view should show fire and reload controls:\n%s", view)
+	}
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	model = updated.(Model)
+	if got := model.onlineSnapshot.Players[1].Position; got != (game.Position{X: 2, Y: 2}) {
+		t.Fatalf("online key input predicted local movement to %+v", got)
+	}
+}
+
+func TestClientLobbyHostDisconnectShowsActionableMessage(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenLobby
+	model.lobbyRole = lobbyRoleClient
+	model.lobbyGeneration = 1
+
+	updated, _ := model.Update(lobbyEventMsg{
+		event:      lan.Event{Err: errors.New("host disconnected: EOF")},
+		generation: 1,
+	})
+	model = updated.(Model)
+
+	if !strings.Contains(model.status, "Host disconnected before the match started") {
+		t.Fatalf("lobby host disconnect status = %q", model.status)
+	}
+}
+
+func TestClientMatchHostDisconnectShowsActionableMessage(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.lobbyRole = lobbyRoleClient
+	model.lobbyGeneration = 1
+	model.onlineSnapshot = &game.OnlineSnapshot{}
+
+	updated, _ := model.Update(lobbyEventMsg{
+		event:      lan.Event{Err: errors.New("host disconnected: EOF")},
+		generation: 1,
+	})
+	model = updated.(Model)
+
+	if !strings.Contains(model.status, "Host disconnected during the match") {
+		t.Fatalf("match host disconnect status = %q", model.status)
+	}
+}
+
+func TestRoomShutdownMessageDoesNotCrashTUI(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.lobbyRole = lobbyRoleClient
+	model.lobbyGeneration = 1
+	model.onlineSnapshot = &game.OnlineSnapshot{}
+
+	updated, cmd := model.Update(lobbyClosedMsg{generation: 1})
+	model = updated.(Model)
+
+	if cmd != nil {
+		t.Fatalf("lobby closed command = %v, want nil", cmd)
+	}
+	if model.screen != screenMenu {
+		t.Fatalf("screen = %v, want menu", model.screen)
+	}
+	if !strings.Contains(model.status, "Online room closed") {
+		t.Fatalf("room shutdown status = %q", model.status)
+	}
+}

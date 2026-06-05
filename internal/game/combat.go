@@ -1,0 +1,506 @@
+package game
+
+import (
+	"fmt"
+	"time"
+
+	"alpha-force-cli/internal/ai"
+)
+
+type Outcome int
+
+const (
+	OutcomeActive Outcome = iota
+	OutcomeVictory
+	OutcomeFailure
+)
+
+type ShotImpact int
+
+const (
+	ShotImpactNone ShotImpact = iota
+	ShotImpactWall
+	ShotImpactHalfCover
+	ShotImpactCombatant
+)
+
+type ShotResult struct {
+	Fired      bool
+	Reason     string
+	ShooterID  string
+	TargetID   string
+	Impact     ShotImpact
+	Position   Position
+	Tracer     []Position
+	Damage     int
+	Eliminated bool
+}
+
+type Tracer struct {
+	Cells     []Position
+	Remaining time.Duration
+}
+
+func (m *Match) FireLocal() ShotResult {
+	return m.fireCombatant(&m.local)
+}
+
+func (m *Match) ReloadLocal() bool {
+	if m.outcome != OutcomeActive || !m.local.Alive {
+		return false
+	}
+	started := startReload(&m.local)
+	if started {
+		m.addEvent("Reloading Basic Rifle.")
+	}
+	return started
+}
+
+func (m *Match) Tick(delta time.Duration) {
+	if delta <= 0 {
+		return
+	}
+
+	m.advanceTracers(delta)
+	if m.outcome != OutcomeActive {
+		return
+	}
+
+	advanceWeaponTimers(&m.local, delta)
+	for i := range m.opponents {
+		advanceWeaponTimers(&m.opponents[i], delta)
+	}
+
+	m.runComputerOpponents()
+	m.updateOutcome()
+}
+
+func (m *Match) Outcome() Outcome {
+	return m.outcome
+}
+
+func (m *Match) Tracers() []Tracer {
+	tracers := make([]Tracer, len(m.tracers))
+	for i, tracer := range m.tracers {
+		tracers[i] = Tracer{
+			Cells:     append([]Position(nil), tracer.Cells...),
+			Remaining: tracer.Remaining,
+		}
+	}
+	return tracers
+}
+
+func (m *Match) AliveOpponentCount() int {
+	count := 0
+	for _, opponent := range m.opponents {
+		if opponent.Alive {
+			count++
+		}
+	}
+	return count
+}
+
+func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
+	result := ShotResult{ShooterID: shooter.ID}
+	if m.outcome != OutcomeActive {
+		result.Reason = "match ended"
+		return result
+	}
+	if !shooter.Alive {
+		result.Reason = "eliminated"
+		return result
+	}
+	if shooter.Reloading {
+		result.Reason = "reloading"
+		return result
+	}
+	if shooter.CooldownRemaining > 0 {
+		result.Reason = "cooldown"
+		return result
+	}
+	if shooter.AmmoCurrent <= 0 {
+		result.Reason = "empty"
+		return result
+	}
+
+	shooter.AmmoCurrent--
+	shooter.CooldownRemaining = BasicRifleCooldown
+	result.Fired = true
+
+	trace := m.traceShot(shooter.ID, shooter.Position, shooter.Aim)
+	result.Impact = trace.Impact
+	result.Position = trace.Position
+	result.TargetID = trace.TargetID
+	result.Tracer = append([]Position(nil), trace.Cells...)
+	m.addTracer(trace.Cells)
+
+	if trace.Impact == ShotImpactCombatant {
+		target := m.combatantByID(trace.TargetID)
+		if target != nil && target.Alive {
+			result.Damage = BasicRifleDamage
+			result.Eliminated = applyDamage(target, BasicRifleDamage)
+			m.addEvent(fmt.Sprintf("%s hit %s for %d.", shooter.Nickname, target.Nickname, BasicRifleDamage))
+			if result.Eliminated {
+				shooter.Eliminations++
+				m.addEvent(fmt.Sprintf("%s eliminated %s.", shooter.Nickname, target.Nickname))
+			}
+		}
+	} else if trace.Impact == ShotImpactWall || trace.Impact == ShotImpactHalfCover {
+		m.addEvent(fmt.Sprintf("%s shot blocked by %s.", shooter.Nickname, trace.Impact.String()))
+	} else {
+		m.addEvent(fmt.Sprintf("%s fired and missed.", shooter.Nickname))
+	}
+
+	m.updateOutcome()
+	return result
+}
+
+func (m *Match) runComputerOpponents() {
+	if !m.local.Alive {
+		return
+	}
+	for i := range m.opponents {
+		opponent := &m.opponents[i]
+		if !opponent.Alive {
+			continue
+		}
+
+		decision := ai.Decide(m.aiWorldFor(opponent))
+		m.applyComputerDecision(opponent, decision)
+	}
+}
+
+func (m *Match) applyComputerDecision(opponent *Combatant, decision ai.Decision) {
+	switch decision.Action {
+	case ai.ActionFire:
+		opponent.Aim = directionFromAI(decision.Aim)
+		m.fireCombatant(opponent)
+	case ai.ActionReload:
+		startReload(opponent)
+	case ai.ActionMoveTowardCover, ai.ActionReposition:
+		next := positionFromAI(decision.MoveTo)
+		if next == opponent.Position || !m.arena.IsPassable(next) || m.isOccupied(next) {
+			return
+		}
+		if direction, aligned := directionBetween(opponent.Position, next); aligned {
+			opponent.Aim = direction
+		}
+		opponent.Position = next
+	}
+}
+
+func (m *Match) aiWorldFor(opponent *Combatant) ai.World {
+	occupied := make(map[ai.Position]string)
+	if m.local.Alive {
+		occupied[positionToAI(m.local.Position)] = m.local.ID
+	}
+	for i := range m.opponents {
+		other := &m.opponents[i]
+		if !other.Alive || other.ID == opponent.ID {
+			continue
+		}
+		occupied[positionToAI(other.Position)] = other.ID
+	}
+
+	hostiles := []ai.Combatant{}
+	if m.local.Alive {
+		hostiles = append(hostiles, ai.Combatant{
+			ID:       m.local.ID,
+			Position: positionToAI(m.local.Position),
+			Alive:    true,
+		})
+	}
+
+	return ai.World{
+		Width:    m.arena.Width,
+		Height:   m.arena.Height,
+		Tiles:    tilesToAI(m.arena.Tiles),
+		Occupied: occupied,
+		Self: ai.Combatant{
+			ID:                 opponent.ID,
+			Position:           positionToAI(opponent.Position),
+			Alive:              opponent.Alive,
+			AmmoCurrent:        opponent.AmmoCurrent,
+			AmmoMax:            opponent.AmmoMax,
+			Reloading:          opponent.Reloading,
+			CanFireAfterTimers: opponent.CooldownRemaining <= 0,
+		},
+		Hostiles:     hostiles,
+		SearchRadius: 5,
+	}
+}
+
+func tilesToAI(tiles []Tile) []ai.Tile {
+	converted := make([]ai.Tile, len(tiles))
+	for i, tile := range tiles {
+		switch tile {
+		case TileWall:
+			converted[i] = ai.TileWall
+		case TileHalfCover:
+			converted[i] = ai.TileHalfCover
+		default:
+			converted[i] = ai.TileFloor
+		}
+	}
+	return converted
+}
+
+func positionToAI(position Position) ai.Position {
+	return ai.Position{X: position.X, Y: position.Y}
+}
+
+func positionFromAI(position ai.Position) Position {
+	return Position{X: position.X, Y: position.Y}
+}
+
+func directionFromAI(direction ai.Direction) Direction {
+	switch direction {
+	case ai.DirectionNorth:
+		return DirectionNorth
+	case ai.DirectionNorthEast:
+		return DirectionNorthEast
+	case ai.DirectionEast:
+		return DirectionEast
+	case ai.DirectionSouthEast:
+		return DirectionSouthEast
+	case ai.DirectionSouth:
+		return DirectionSouth
+	case ai.DirectionSouthWest:
+		return DirectionSouthWest
+	case ai.DirectionWest:
+		return DirectionWest
+	case ai.DirectionNorthWest:
+		return DirectionNorthWest
+	default:
+		return DirectionNorth
+	}
+}
+
+func (m *Match) moveOpponentTowardLocal(opponent *Combatant) {
+	if opponent.CooldownRemaining > 0 || opponent.Reloading {
+		return
+	}
+	dx := compare(m.local.Position.X, opponent.Position.X)
+	dy := compare(m.local.Position.Y, opponent.Position.Y)
+
+	directions := []Direction{
+		DirectionFromDelta(dx, dy),
+		DirectionFromDelta(dx, 0),
+		DirectionFromDelta(0, dy),
+	}
+	for _, direction := range directions {
+		next := opponent.Position.Add(direction.Delta())
+		if next == m.local.Position {
+			continue
+		}
+		if m.arena.IsPassable(next) && !m.isOccupied(next) {
+			opponent.Position = next
+			opponent.Aim = direction
+			return
+		}
+	}
+}
+
+type shotTrace struct {
+	Impact   ShotImpact
+	Position Position
+	TargetID string
+	Cells    []Position
+}
+
+func (m *Match) traceShot(shooterID string, start Position, direction Direction) shotTrace {
+	delta := direction.Delta()
+	position := start
+	trace := shotTrace{Impact: ShotImpactNone}
+
+	for {
+		position = position.Add(delta)
+		trace.Cells = append(trace.Cells, position)
+
+		switch m.arena.TileAt(position) {
+		case TileWall:
+			trace.Impact = ShotImpactWall
+			trace.Position = position
+			return trace
+		case TileHalfCover:
+			trace.Impact = ShotImpactHalfCover
+			trace.Position = position
+			return trace
+		}
+
+		if target := m.aliveCombatantAt(position, shooterID); target != nil {
+			trace.Impact = ShotImpactCombatant
+			trace.Position = position
+			trace.TargetID = target.ID
+			return trace
+		}
+	}
+}
+
+func (m *Match) aliveCombatantAt(position Position, excludeID string) *Combatant {
+	if m.local.ID != excludeID && m.local.Alive && m.local.Position == position {
+		return &m.local
+	}
+	for i := range m.opponents {
+		if m.opponents[i].ID != excludeID && m.opponents[i].Alive && m.opponents[i].Position == position {
+			return &m.opponents[i]
+		}
+	}
+	return nil
+}
+
+func (m *Match) combatantByID(id string) *Combatant {
+	if m.local.ID == id {
+		return &m.local
+	}
+	for i := range m.opponents {
+		if m.opponents[i].ID == id {
+			return &m.opponents[i]
+		}
+	}
+	return nil
+}
+
+func (m *Match) isOccupied(position Position) bool {
+	return m.aliveCombatantAt(position, "") != nil
+}
+
+func (m *Match) addTracer(cells []Position) {
+	if len(cells) == 0 {
+		return
+	}
+	m.tracers = append(m.tracers, Tracer{
+		Cells:     append([]Position(nil), cells...),
+		Remaining: TracerLifetime,
+	})
+}
+
+func (m *Match) advanceTracers(delta time.Duration) {
+	active := m.tracers[:0]
+	for _, tracer := range m.tracers {
+		tracer.Remaining -= delta
+		if tracer.Remaining > 0 {
+			active = append(active, tracer)
+		}
+	}
+	m.tracers = active
+}
+
+func (m *Match) updateOutcome() {
+	if m.outcome != OutcomeActive {
+		return
+	}
+	if !m.local.Alive {
+		m.outcome = OutcomeFailure
+		m.addEvent("Mission failed. You were eliminated.")
+		return
+	}
+	if m.AliveOpponentCount() == 0 {
+		m.outcome = OutcomeVictory
+		m.addEvent("Mission complete. All opponents eliminated.")
+	}
+}
+
+func (m *Match) addEvent(event string) {
+	m.events = append([]string{event}, m.events...)
+	if len(m.events) > 8 {
+		m.events = m.events[:8]
+	}
+}
+
+func advanceWeaponTimers(combatant *Combatant, delta time.Duration) {
+	if combatant.CooldownRemaining > 0 {
+		combatant.CooldownRemaining -= delta
+		if combatant.CooldownRemaining < 0 {
+			combatant.CooldownRemaining = 0
+		}
+	}
+	if combatant.Reloading {
+		combatant.ReloadRemaining -= delta
+		if combatant.ReloadRemaining <= 0 {
+			combatant.Reloading = false
+			combatant.ReloadRemaining = 0
+			combatant.AmmoCurrent = combatant.AmmoMax
+		}
+	}
+}
+
+func startReload(combatant *Combatant) bool {
+	if !combatant.Alive || combatant.Reloading || combatant.AmmoCurrent >= combatant.AmmoMax {
+		return false
+	}
+	combatant.Reloading = true
+	combatant.ReloadRemaining = BasicRifleReloadTime
+	return true
+}
+
+func applyDamage(combatant *Combatant, damage int) bool {
+	combatant.Health -= damage
+	if combatant.Health > 0 {
+		return false
+	}
+	combatant.Health = 0
+	combatant.Alive = false
+	combatant.Reloading = false
+	combatant.ReloadRemaining = 0
+	return true
+}
+
+func directionBetween(from, to Position) (Direction, bool) {
+	dx := compare(to.X, from.X)
+	dy := compare(to.Y, from.Y)
+	if dx == 0 && dy == 0 {
+		return DirectionNorth, false
+	}
+
+	deltaX := to.X - from.X
+	deltaY := to.Y - from.Y
+	if deltaX != 0 && deltaY != 0 && abs(deltaX) != abs(deltaY) {
+		return DirectionNorth, false
+	}
+	return DirectionFromDelta(dx, dy), true
+}
+
+func compare(a, b int) int {
+	switch {
+	case a > b:
+		return 1
+	case a < b:
+		return -1
+	default:
+		return 0
+	}
+}
+
+func abs(value int) int {
+	if value < 0 {
+		return -value
+	}
+	return value
+}
+
+func (o Outcome) String() string {
+	switch o {
+	case OutcomeActive:
+		return "Active"
+	case OutcomeVictory:
+		return "Victory"
+	case OutcomeFailure:
+		return "Failure"
+	default:
+		return "Unknown"
+	}
+}
+
+func (s ShotImpact) String() string {
+	switch s {
+	case ShotImpactWall:
+		return "wall"
+	case ShotImpactHalfCover:
+		return "half cover"
+	case ShotImpactCombatant:
+		return "combatant"
+	default:
+		return "nothing"
+	}
+}
