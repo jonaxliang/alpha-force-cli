@@ -75,7 +75,7 @@ func (m Model) onlineView() string {
 		if i < len(mapLines) {
 			b.WriteString(mapLines[i])
 		} else {
-			b.WriteString(strings.Repeat(" ", m.onlineSnapshot.Map.Width))
+			b.WriteString(tacticalMapBlank(m.onlineSnapshot.Map.Width))
 		}
 		b.WriteString("  |  ")
 		if i < len(panelLines) {
@@ -88,53 +88,34 @@ func (m Model) onlineView() string {
 
 func renderOnlineMap(snapshot game.OnlineSnapshot) []string {
 	arena := snapshot.Map
-	rows := make([][]rune, arena.Height)
-	for y := 0; y < arena.Height; y++ {
-		rows[y] = make([]rune, arena.Width)
-		for x := 0; x < arena.Width; x++ {
-			switch arena.TileAt(game.Position{X: x, Y: y}) {
-			case game.TileWall:
-				rows[y][x] = '#'
-			case game.TileHalfCover:
-				rows[y][x] = '+'
-			default:
-				rows[y][x] = '.'
-			}
-		}
-	}
-
-	for _, tracer := range snapshot.Tracers {
-		for _, cell := range tracer.Cells {
-			placeRune(rows, cell, '*')
-		}
-	}
+	units := make([]tacticalUnit, 0, len(snapshot.Players)+len(snapshot.Computers))
 	for _, computer := range snapshot.Computers {
-		placeName(rows, computer.Position, computer.Nickname)
-		if computer.Alive {
-			placeRune(rows, computer.Position, 'C')
-		} else {
-			placeRune(rows, computer.Position, 'x')
-		}
+		units = append(units, tacticalUnit{
+			Position: computer.Position,
+			Name:     computer.Nickname,
+			Symbol:   'C',
+			Aim:      computer.Aim,
+			Kind:     tacticalUnitComputer,
+			Alive:    computer.Alive,
+		})
 	}
 	for _, player := range snapshot.Players {
-		if !player.Alive {
-			placeName(rows, player.Position, player.Nickname)
-			placeRune(rows, player.Position, 'x')
-			continue
-		}
-		placeName(rows, player.Position, player.Nickname)
+		kind := tacticalUnitPlayer
+		symbol := 'P'
 		if player.IsHost {
-			placeRune(rows, player.Position, '@')
-		} else {
-			placeRune(rows, player.Position, 'P')
+			kind = tacticalUnitHost
+			symbol = '@'
 		}
+		units = append(units, tacticalUnit{
+			Position: player.Position,
+			Name:     player.Nickname,
+			Symbol:   symbol,
+			Aim:      player.Aim,
+			Kind:     kind,
+			Alive:    player.Alive,
+		})
 	}
-
-	lines := make([]string, 0, len(rows))
-	for _, row := range rows {
-		lines = append(lines, string(row))
-	}
-	return lines
+	return renderTacticalMap(arena, snapshot.Tracers, units)
 }
 
 func (m Model) renderOnlineStatusPanel() []string {
@@ -146,36 +127,39 @@ func (m Model) renderOnlineStatusPanel() []string {
 	}
 
 	lines := []string{
-		"Status",
-		"------",
+		"战况 HUD",
+		"--------",
 		fmt.Sprintf("Tick: %d", snapshot.Tick),
 		"Connection: " + connection,
 		fmt.Sprintf("Players: %d/%d", len(snapshot.Players), game.MaxOnlinePlayers),
 		fmt.Sprintf("Surviving Players: %d", onlineAlivePlayers(snapshot.Players)),
 		fmt.Sprintf("Computer Opponents: %d/%d", onlineAliveComputers(snapshot.Computers), len(snapshot.Computers)),
-		"Outcome: " + snapshot.Outcome.String(),
+		"对局结果: " + snapshot.Outcome.String(),
 	}
 	if snapshot.WinnerName != "" {
 		lines = append(lines, "Winner: "+snapshot.WinnerName)
 	}
 	lines = append(lines,
 		"",
-		"Legend",
-		"------",
+		"图例",
+		"----",
 		"@ Host Player",
-		"P Player",
+		"P 其他 Player",
 		"C Computer Opponent",
-		"x eliminated, * shot",
+		"█ Wall",
+		"▰ Half Cover",
+		"× 射击轨迹",
+		"x 已淘汰",
 	)
 	if local != nil {
 		lines = append(lines,
 			"",
 			"Local: "+local.Nickname,
-			fmt.Sprintf("Health: %d/%d", local.Health, game.StartingHealth),
-			fmt.Sprintf("Ammo: %d/%d", local.AmmoCurrent, local.AmmoMax),
+			fmt.Sprintf("生命值: %d/%d", local.Health, game.StartingHealth),
+			fmt.Sprintf("弹药: %d/%d", local.AmmoCurrent, local.AmmoMax),
 			onlineReloadLine(*local),
 			"Aim: "+local.Aim.String(),
-			fmt.Sprintf("Eliminations: %d", local.Eliminations),
+			fmt.Sprintf("淘汰数: %d", local.Eliminations),
 		)
 	}
 	lines = append(lines,
@@ -215,8 +199,8 @@ func (m Model) renderOnlineStatusPanel() []string {
 	}
 	lines = append(lines,
 		"",
-		"Event Log",
-		"---------",
+		"事件日志",
+		"--------",
 	)
 	for i := 0; i < 5; i++ {
 		line := "  "
@@ -227,8 +211,8 @@ func (m Model) renderOnlineStatusPanel() []string {
 	}
 	lines = append(lines,
 		"",
-		"Controls",
-		"--------",
+		"控制",
+		"----",
 		"WASD move",
 		"Q/E adjust aim",
 		"Space/F fire",

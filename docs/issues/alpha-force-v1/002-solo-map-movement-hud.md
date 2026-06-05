@@ -1,20 +1,20 @@
-# Issue 002: Make Solo Mode enter the preset map with movement and HUD
+# 问题 002：让 Solo Mode 进入预设地图并支持移动和 HUD
 
-## What to build
+## 要构建什么
 
-Implement the first playable Solo Mode loop without full combat. Selecting Solo Mode should create a match on the predefined top-down map, spawn the local Player Character, accept movement and Aim Direction input, and render the Match HUD with the map and right-side status panel.
+实现第一个可玩的 Solo Mode 循环，但暂不包含完整战斗。选择 Solo Mode 后，应在预定义上帝视角地图上创建对局，生成本地 Player Character，接受移动和 Aim Direction 输入，并渲染包含地图和右侧状态面板的 Match HUD。
 
-This slice proves the core TUI game surface before combat, AI, and networking are added.
+这个切片用于在加入战斗、AI 和网络之前验证核心 TUI 游戏界面。
 
-## Acceptance criteria
+## 验收标准
 
-- [ ] Solo Mode creates a match using one predefined map.
-- [ ] The map renders Walls, Half Cover, the local Player Character, and the local nickname.
-- [ ] The local Player Character cannot move through Walls or Half Cover.
-- [ ] Aim Direction can be adjusted with supported keyboard controls.
-- [ ] Mouse aim can be enabled when Bubble Tea reports mouse input.
-- [ ] The right-side status panel shows local health, an ammo field, a Computer Opponent count field, and event log space.
+- [ ] Solo Mode 使用一张预定义地图创建对局。
+- [ ] 地图渲染 Wall、Half Cover、本地 Player Character 和本地昵称。
+- [ ] 本地 Player Character 不能穿过 Wall 或 Half Cover。
+- [ ] Aim Direction 可以通过支持的键盘控制调整。
+- [ ] 当 Bubble Tea 报告支持鼠标输入时，可以启用鼠标瞄准。
+- [ ] 右侧状态面板显示本地生命值、弹药字段、Computer Opponent 数量字段和事件日志区域。
 
-## Blocked by
+## 阻塞项
 
-- Issue 001
+- 问题 001

@@ -18,7 +18,7 @@ func TestMenuViewShowsRequiredEntries(t *testing.T) {
 	model = updated.(Model)
 
 	view := model.View()
-	for _, entry := range []string{"Solo Mode", "Create Room", "Join Room"} {
+	for _, entry := range []string{"ALPHA FORCE", "战术终端", "主菜单", "单人模式", "创建房间", "加入房间", "本地设置", "当前玩家", "↑/↓ 或 j/k 选择"} {
 		if !strings.Contains(view, entry) {
 			t.Fatalf("menu view missing %q:\n%s", entry, view)
 		}
@@ -50,11 +50,51 @@ func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
 	model = updated.(Model)
 
 	view := model.View()
-	for _, want := range []string{"Solo Mode", "#", "+", "@", "Ace", "Health", "Ammo", "Eliminations", "Outcome", "Computer Opponents", "Event Log", "Legend", "@ Player", "C Computer Opponent"} {
+	for _, want := range []string{
+		"Solo Mode", "A", "1", "█", "▰", "@", "Ace",
+		"生命值", "弹药", "淘汰数", "对局结果", "Computer Opponents",
+		"事件日志", "图例", "@ 本地 Player", "C Computer Opponent",
+		"█ Wall", "▰ Half Cover", "× 射击轨迹",
+	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo mode view missing %q:\n%s", want, view)
 		}
 	}
+}
+
+func TestSoloModeViewCentersLargeTacticalMapAndShowsUnitOutline(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Nickname = "Ace"
+	model := NewModel(settings, nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 180, Height: 40})
+	model = updated.(Model)
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	model.match.SetLocalAim(game.DirectionEast)
+
+	view := model.View()
+	if !strings.Contains(view, "@>") {
+		t.Fatalf("solo mode should render local body with aim outline:\n%s", view)
+	}
+	if !strings.Contains(view, "C<") && !strings.Contains(view, "Cv") && !strings.Contains(view, "C^") {
+		t.Fatalf("solo mode should render computer body with aim outline:\n%s", view)
+	}
+	if !strings.Contains(view, "██") || !strings.Contains(view, "··") {
+		t.Fatalf("solo mode should render a larger two-column tactical grid:\n%s", view)
+	}
+	if !hasIndentedLineContaining(view, "Solo Mode") {
+		t.Fatalf("solo mode battle view should be centered in wide terminals:\n%s", view)
+	}
+}
+
+func hasIndentedLineContaining(view, text string) bool {
+	for _, line := range strings.Split(view, "\n") {
+		if strings.HasPrefix(line, " ") && strings.Contains(line, text) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestSoloModeFireReloadAndTracerRender(t *testing.T) {
@@ -72,10 +112,10 @@ func TestSoloModeFireReloadAndTracerRender(t *testing.T) {
 	model = updated.(Model)
 
 	view := model.View()
-	if !strings.Contains(view, "*") {
+	if !strings.Contains(view, "×") {
 		t.Fatalf("solo mode should render shot tracer after fire:\n%s", view)
 	}
-	if !strings.Contains(view, "Ammo: 7/8") {
+	if !strings.Contains(view, "弹药: 7/8") {
 		t.Fatalf("solo mode should update ammo after fire:\n%s", view)
 	}
 
@@ -160,7 +200,14 @@ func TestOnlineMatchViewRendersSnapshotNicknamesAndDoesNotPredictMovement(t *tes
 	}
 
 	view := model.View()
-	for _, want := range []string{"Online Room Mode", "HostPlay", "LongNick", "CPU-1", "C", "*", "Connection: Connected", "Health: 75/100", "Ammo: 6/8", "Reloading", "Eliminations", "Event Log", "HostPlay hit CPU-1 for 25.", "Legend", "@ Host Player", "P Player", "C Computer Opponent", "* LongNick", "CPU CPU-1"} {
+	for _, want := range []string{
+		"Online Room Mode", "A", "1", "█", "▰", "@", "P", "C", "×",
+		"HostPlay", "LongNick", "CPU-1", "Connection: Connected",
+		"生命值: 75/100", "弹药: 6/8", "Reloading", "淘汰数",
+		"事件日志", "HostPlay hit CPU-1 for 25.",
+		"图例", "@ Host Player", "P 其他 Player", "C Computer Opponent",
+		"█ Wall", "▰ Half Cover", "× 射击轨迹", "* LongNick", "CPU CPU-1",
+	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online view missing %q:\n%s", want, view)
 		}

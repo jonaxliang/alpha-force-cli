@@ -52,6 +52,30 @@ func TestLocalPlayerMovementAllowedOnFloor(t *testing.T) {
 	if got, want := match.LocalPlayer().Position, (game.Position{X: 2, Y: 1}); got != want {
 		t.Fatalf("position = %+v, want %+v", got, want)
 	}
+	if got := match.LocalPlayer().Aim; got != game.DirectionEast {
+		t.Fatalf("aim after east movement = %s, want %s", got, game.DirectionEast)
+	}
+}
+
+func TestLocalPlayerMovementInputControlsAimWhenBlocked(t *testing.T) {
+	match := game.NewMatch(game.Map{
+		Width:      3,
+		Height:     3,
+		LocalSpawn: game.Position{X: 1, Y: 1},
+		Tiles: []game.Tile{
+			game.TileFloor, game.TileWall, game.TileFloor,
+			game.TileHalfCover, game.TileFloor, game.TileFloor,
+			game.TileFloor, game.TileFloor, game.TileFloor,
+		},
+	}, "Ace", 2)
+	match.SetLocalAim(game.DirectionEast)
+
+	if moved := match.MoveLocal(game.DirectionWest); moved {
+		t.Fatalf("expected half cover tile to block movement")
+	}
+	if got := match.LocalPlayer().Aim; got != game.DirectionWest {
+		t.Fatalf("aim after blocked west input = %s, want %s", got, game.DirectionWest)
+	}
 }
 
 func TestAimRotationAdjustsDirection(t *testing.T) {

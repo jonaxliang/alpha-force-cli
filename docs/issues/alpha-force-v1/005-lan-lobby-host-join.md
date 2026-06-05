@@ -1,20 +1,20 @@
-# Issue 005: Build LAN host, join, and Lobby flow
+# 问题 005：构建 LAN Host、加入和 Lobby 流程
 
-## What to build
+## 要构建什么
 
-Implement Online Room Mode up to the Lobby. A Host Player should be able to create a room, listen on the configured port, and see a Lobby. A joining Player should enter the Host IP and port, connect over LAN, and appear in the Lobby with their nickname. The Host Player manually starts the match.
+实现 Online Room Mode 到 Lobby 阶段。Host Player 应能够创建房间、监听配置端口，并看到 Lobby。加入的 Player 应输入 Host IP 和端口，通过 LAN 连接，并以自己的昵称出现在 Lobby 中。Host Player 手动开始对局。
 
-This slice proves LAN discovery-by-IP and room readiness before networked combat exists.
+这个切片用于在网络战斗存在之前验证基于 IP 的 LAN 发现和房间就绪流程。
 
-## Acceptance criteria
+## 验收标准
 
-- [ ] Create Room binds to the configured port and shows the Lobby.
-- [ ] Join Room accepts Host IP and port input in the TUI.
-- [ ] A joining Player can connect to a Host on the LAN.
-- [ ] The Lobby shows connected Player nicknames, including the Host Player.
-- [ ] Only the Host Player can start the match.
-- [ ] Port bind failure and failed connection are shown as actionable TUI messages.
+- [ ] Create Room 绑定到配置端口并显示 Lobby。
+- [ ] Join Room 在 TUI 中接受 Host IP 和端口输入。
+- [ ] 加入的 Player 可以连接到 LAN 上的 Host。
+- [ ] Lobby 显示已连接的 Player 昵称，包括 Host Player。
+- [ ] 只有 Host Player 可以开始对局。
+- [ ] 端口绑定失败和连接失败会显示为可操作的 TUI 消息。
 
-## Blocked by
+## 阻塞项
 
-- Issue 001
+- 问题 001

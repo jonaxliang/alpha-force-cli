@@ -79,8 +79,8 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 
 	mouse := tea.MouseEvent(msg)
 	arena := m.match.Map()
-	mapY := mouse.Y - m.soloMapOriginY()
-	mapX := mouse.X - mapOriginX
+	mapY := mouse.Y - m.soloMapOriginY() - tacticalMapGridOffsetY
+	mapX := (mouse.X - mapOriginX - tacticalMapGridOffsetX) / tacticalCellWidth
 	if mapX < 0 || mapY < 0 || mapX >= arena.Width || mapY >= arena.Height {
 		return m, nil
 	}
@@ -122,7 +122,7 @@ func (m Model) soloView() string {
 		if i < len(mapLines) {
 			b.WriteString(mapLines[i])
 		} else {
-			b.WriteString(strings.Repeat(" ", m.match.Map().Width))
+			b.WriteString(tacticalMapBlank(m.match.Map().Width))
 		}
 		b.WriteString("  |  ")
 		if i < len(panelLines) {
@@ -135,49 +135,28 @@ func (m Model) soloView() string {
 
 func (m Model) renderMap() []string {
 	arena := m.match.Map()
-	rows := make([][]rune, arena.Height)
-	for y := 0; y < arena.Height; y++ {
-		rows[y] = make([]rune, arena.Width)
-		for x := 0; x < arena.Width; x++ {
-			switch arena.TileAt(game.Position{X: x, Y: y}) {
-			case game.TileWall:
-				rows[y][x] = '#'
-			case game.TileHalfCover:
-				rows[y][x] = '+'
-			default:
-				rows[y][x] = '.'
-			}
-		}
-	}
-
-	for _, tracer := range m.match.Tracers() {
-		for _, cell := range tracer.Cells {
-			placeRune(rows, cell, '*')
-		}
-	}
-
+	units := make([]tacticalUnit, 0, len(m.match.ComputerOpponents())+1)
 	for _, opponent := range m.match.ComputerOpponents() {
-		if !opponent.Alive {
-			continue
-		}
-		placeName(rows, opponent.Position, opponent.Nickname)
-		placeRune(rows, opponent.Position, 'C')
+		units = append(units, tacticalUnit{
+			Position: opponent.Position,
+			Name:     opponent.Nickname,
+			Symbol:   'C',
+			Aim:      opponent.Aim,
+			Kind:     tacticalUnitComputer,
+			Alive:    opponent.Alive,
+		})
 	}
 
 	local := m.match.LocalPlayer()
-	if local.Alive {
-		placeName(rows, local.Position, local.Nickname)
-		placeRune(rows, local.Position, '@')
-	} else {
-		placeName(rows, local.Position, local.Nickname)
-		placeRune(rows, local.Position, 'x')
-	}
-
-	lines := make([]string, 0, len(rows))
-	for _, row := range rows {
-		lines = append(lines, string(row))
-	}
-	return lines
+	units = append(units, tacticalUnit{
+		Position: local.Position,
+		Name:     local.Nickname,
+		Symbol:   '@',
+		Aim:      local.Aim,
+		Kind:     tacticalUnitLocal,
+		Alive:    local.Alive,
+	})
+	return renderTacticalMap(arena, m.match.Tracers(), units)
 }
 
 func (m Model) renderStatusPanel() []string {
@@ -186,26 +165,29 @@ func (m Model) renderStatusPanel() []string {
 	totalOpponents := len(m.match.ComputerOpponents())
 
 	lines := []string{
-		"Status",
-		"------",
-		"Local: " + local.Nickname,
-		fmt.Sprintf("Health: %d/%d", local.Health, game.StartingHealth),
-		fmt.Sprintf("Ammo: %d/%d", local.AmmoCurrent, local.AmmoMax),
+		"战况 HUD",
+		"--------",
+		"本地 Player: " + local.Nickname,
+		fmt.Sprintf("生命值: %d/%d", local.Health, game.StartingHealth),
+		fmt.Sprintf("弹药: %d/%d", local.AmmoCurrent, local.AmmoMax),
 		reloadLine(local),
-		"Aim: " + local.Aim.String(),
-		fmt.Sprintf("Eliminations: %d", local.Eliminations),
-		"Outcome: " + m.match.Outcome().String(),
+		"瞄准: " + local.Aim.String(),
+		fmt.Sprintf("淘汰数: %d", local.Eliminations),
+		"对局结果: " + m.match.Outcome().String(),
 		fmt.Sprintf("Computer Opponents: %d/%d", m.match.AliveOpponentCount(), totalOpponents),
 		"Connection: Solo",
 		"",
-		"Legend",
-		"------",
-		"@ Player",
+		"图例",
+		"----",
+		"@ 本地 Player",
 		"C Computer Opponent",
-		"x eliminated, * shot",
+		"█ Wall",
+		"▰ Half Cover",
+		"× 射击轨迹",
+		"x 已淘汰",
 		"",
-		"Event Log",
-		"---------",
+		"事件日志",
+		"--------",
 	}
 
 	for i := 0; i < 5; i++ {
@@ -218,8 +200,8 @@ func (m Model) renderStatusPanel() []string {
 
 	lines = append(lines,
 		"",
-		"Controls",
-		"--------",
+		"控制",
+		"----",
 		"WASD move",
 		"Q/E adjust aim",
 		"Space/F fire",

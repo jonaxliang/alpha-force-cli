@@ -1,20 +1,20 @@
-# Issue 001: Build the TUI shell, menu, and local settings
+# 问题 001：构建 TUI 外壳、菜单和本地设置
 
-## What to build
+## 要构建什么
 
-Create the first runnable Alpha Force application shell. The app should start in a Bubble Tea TUI menu with entries for Solo Mode, Create Room, and Join Room. It should load and save Local Settings for nickname, default port, and mouse input preference using the operating system user configuration directory.
+创建第一个可运行的 Alpha Force 应用外壳。应用启动后应进入 Bubble Tea TUI 菜单，菜单包含 Solo Mode、Create Room 和 Join Room。应用应使用操作系统的用户配置目录加载和保存 Local Settings，包括昵称、默认端口和鼠标输入偏好。
 
-This slice does not need a playable match yet. It should establish the user entry flow and configuration foundation that later slices reuse.
+这个切片暂时不需要可玩的对局。它应建立用户入口流程和配置基础，供后续切片复用。
 
-## Acceptance criteria
+## 验收标准
 
-- [ ] Running the binary opens an interactive TUI menu.
-- [ ] The menu includes Solo Mode, Create Room, and Join Room entries.
-- [ ] The user can enter or edit a nickname.
-- [ ] The app saves and reloads nickname, default port, and mouse input preference from the OS user config directory.
-- [ ] The default port is 7777 when no config exists.
-- [ ] The TUI shows a clear message when the terminal is smaller than 100x32.
+- [ ] 运行二进制后打开交互式 TUI 菜单。
+- [ ] 菜单包含 Solo Mode、Create Room 和 Join Room 入口。
+- [ ] 用户可以输入或编辑昵称。
+- [ ] 应用可以从操作系统用户配置目录保存并重新加载昵称、默认端口和鼠标输入偏好。
+- [ ] 不存在配置时，默认端口为 7777。
+- [ ] 终端小于 100x32 时，TUI 显示清晰提示。
 
-## Blocked by
+## 阻塞项
 
-None - can start immediately.
+无，可以立即开始。

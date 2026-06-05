@@ -1,155 +1,155 @@
-# Alpha Force v1 Design
+# Alpha Force v1 设计
 
-## Summary
+## 摘要
 
-Alpha Force v1 is a Go + Bubble Tea terminal game: a top-down semi-real-time tactical shooter with Solo Mode and LAN Online Room Mode. The game starts from an interactive TUI menu and targets macOS/Linux first.
+Alpha Force v1 是一款 Go + Bubble Tea 终端游戏：支持 Solo Mode 和 LAN Online Room Mode 的上帝视角半实时战术射击游戏。游戏从交互式 TUI 菜单启动，优先面向 macOS/Linux。
 
-Solo Mode lets one local player fight Computer Opponents. Online Room Mode lets a Host Player create a LAN room, wait in a Lobby, and manually start a match after other Players join by IP. Online matches support up to 8 human Players. Each Player controls one Player Character.
+Solo Mode 让一名本地玩家对抗 Computer Opponent。Online Room Mode 允许 Host Player 创建 LAN 房间，在 Lobby 中等待，并在其他 Player 通过 IP 加入后手动开始对局。在线对局最多支持 8 名人类 Player。每名 Player 控制一个 Player Character。
 
-The first-version acceptance target is one complete Solo Mode match and one complete two-player LAN Online Room Mode match.
+第一版的验收目标是一局完整 Solo Mode 对局，以及一局完整双人 LAN Online Room Mode 对局。
 
-## Core Rules
+## 核心规则
 
-Matches advance on fixed simulation ticks and never pause. The game is Free-For-All PvPvE: every Player is hostile to every other Player, and Computer Opponents are hostile to all Players.
+对局以固定模拟 tick 推进，且不会暂停。游戏采用 Free-For-All PvPvE：每名 Player 都与其他所有 Player 敌对，Computer Opponent 与所有 Player 敌对。
 
-In Online Room Mode, the last surviving Player wins. If all Players are eliminated by Computer Opponents, the Computer Opponents win. In Solo Mode, the Player wins by eliminating all Computer Opponents and loses if eliminated.
+在 Online Room Mode 中，最后存活的 Player 获胜。如果所有 Player 都被 Computer Opponent 淘汰，则 Computer Opponent 获胜。在 Solo Mode 中，Player 淘汰所有 Computer Opponent 即获胜；如果自己被淘汰则失败。
 
-Eliminated combatants cannot act again in the current match.
+被淘汰的战斗单位不能在当前对局中再次行动。
 
-## Controls
+## 控制
 
-Movement is keyboard-driven. Mouse input controls Aim Direction when the terminal supports it. `Q` and `E` provide keyboard aim adjustment. Fire Input is keyboard-first, with mouse left click as an optional enhancement.
+移动由键盘驱动。当终端支持鼠标输入时，鼠标用于控制 Aim Direction。`Q` 和 `E` 提供键盘瞄准调整。Fire Input 优先使用键盘，鼠标左键作为可选增强。
 
-The exact key bindings should be displayed in the TUI, but the first-version behavior is:
+具体按键绑定应显示在 TUI 中，第一版行为如下：
 
-- Move with `WASD`.
-- Aim with mouse direction when available.
-- Fine-adjust Aim Direction with `Q` and `E`.
-- Fire with `Space` or `F`, with optional left-click fire.
-- Reload with `R`.
+- 使用 `WASD` 移动。
+- 可用时使用鼠标方向瞄准。
+- 使用 `Q` 和 `E` 微调 Aim Direction。
+- 使用 `Space` 或 `F` 开火，可选支持鼠标左键开火。
+- 使用 `R` 装弹。
 
-## Combat
+## 战斗
 
-Player Characters and Computer Opponents start with 100 health.
+Player Character 和 Computer Opponent 初始生命值为 100。
 
-The first-version weapon is the Basic Rifle:
+第一版武器是 Basic Rifle：
 
-- 25 damage per shot
-- 8-round magazine
-- 0.4-second firing cooldown
-- 1.5-second reload time
+- 每发造成 25 点伤害
+- 8 发弹匣
+- 0.4 秒开火冷却
+- 1.5 秒装弹时间
 
-Shots use Hitscan Shot resolution. On Fire Input, the simulation traces along the current Aim Direction and hits the first combatant, Wall, or Half Cover. The UI may show a short-lived tracer for feedback.
+射击使用 Hitscan Shot 结算。收到 Fire Input 时，模拟会沿当前 Aim Direction 追踪，并命中第一个战斗单位、Wall 或 Half Cover。UI 可以显示短时射击轨迹作为反馈。
 
-## Map
+## 地图
 
-The first version uses one predefined top-down map with fixed spawn points, Walls, and Half Cover.
+第一版使用一张预定义上帝视角地图，包含固定生成点、Wall 和 Half Cover。
 
-Walls block movement, bullets, and line of sight. Half Cover blocks bullets but does not block line of sight, and combatants cannot move through it.
+Wall 会阻挡移动、子弹和视线。Half Cover 会阻挡子弹，但不阻挡视线；战斗单位也不能穿过 Half Cover。
 
-The full map is visible to all Players. Walls still block bullets and AI line of sight.
+所有 Player 都可见完整地图。Wall 仍然会阻挡子弹和 AI 视线。
 
-## Computer Opponents
+## Computer Opponent
 
-A match creates Computer Opponents based on human Player count:
+对局根据人类 Player 数量创建 Computer Opponent：
 
-- At least 2
-- Normally 2 per Player
-- No more than 12
+- 至少 2 个
+- 通常每名 Player 2 个
+- 不超过 12 个
 
-Computer Opponents use lightweight Cover AI. They seek nearby Half Cover, fire when they have a clear shot, reload while protected when possible, and reposition when they cannot shoot effectively. They do not need advanced flanking, coordinated tactics, or prediction in v1.
+Computer Opponent 使用轻量 Cover AI。它们会寻找附近的 Half Cover，在有清晰射线时开火，尽可能在受保护时装弹，并在无法有效射击时重新定位。v1 不要求高级绕侧、协同战术或预测。
 
 ## UI
 
-The Match HUD shows the map and a right-side status panel.
+Match HUD 显示地图和右侧状态面板。
 
-The map shows combatants, nicknames, Walls, Half Cover, and shot tracers. Player and Computer Opponent nicknames are shown above their map positions and are limited to 8 visible characters. Computer Opponents use a distinct UI style from Players.
+地图显示战斗单位、昵称、Wall、Half Cover 和射击轨迹。Player 和 Computer Opponent 的昵称显示在地图位置上方，并限制为 8 个可见字符。Computer Opponent 使用与 Player 不同的 UI 样式。
 
-The right-side status panel shows:
+右侧状态面板显示：
 
-- Local Player health
-- Ammunition and reload state
-- Surviving Players
-- Computer Opponent count
-- Connection status
-- The 5 most recent match events
+- 本地 Player 生命值
+- 弹药和装弹状态
+- 存活 Player
+- Computer Opponent 数量
+- 连接状态
+- 最近 5 条对局事件
 
-The first version requires at least 100x32 terminal cells. Smaller terminals show a resize message instead of attempting to render the game.
+第一版要求终端至少为 100x32 字符格。更小的终端应显示调整尺寸提示，而不是尝试渲染游戏。
 
-## Menu And Settings
+## 菜单和设置
 
-The game starts from an interactive TUI menu with three entries:
+游戏从交互式 TUI 菜单启动，包含三个入口：
 
 - Solo Mode
 - Create Room
 - Join Room
 
-Local Settings store nickname, default port, and mouse input preference in the operating system user configuration directory. The default port is 7777.
+Local Settings 将昵称、默认端口和鼠标输入偏好存储在操作系统用户配置目录中。默认端口为 7777。
 
-## Networking
+## 网络
 
-Online Room Mode targets LAN direct connection. Public matchmaking, relay servers, NAT traversal, and internet room discovery are out of scope for v1.
+Online Room Mode 面向 LAN 直连。公开匹配、中继服务器、NAT 穿透和互联网房间发现不属于 v1 范围。
 
-Networking is host-authoritative. Clients send input to the Host. The Host owns simulation ticks, movement validation, AI behavior, shot resolution, health changes, elimination, and Match Victory. The Host broadcasts world state snapshots to clients.
+网络模型为 host-authoritative。客户端向 Host 发送输入。Host 负责模拟 tick、移动校验、AI 行为、射击结算、生命值变化、淘汰和 Match Victory。Host 向客户端广播世界状态快照。
 
-Clients do not perform position prediction in v1. They render Host snapshots and may immediately update local-only UI feedback such as aim direction. Game state, health, position, and hit results come from the Host.
+客户端在 v1 中不执行位置预测。它们渲染 Host 快照，并可以立即更新仅本地可见的 UI 反馈，例如瞄准方向。游戏状态、生命值、位置和命中结果都来自 Host。
 
-If a non-Host Player disconnects during a match, their character remains in place for 5 seconds and is eliminated if they do not reconnect. If the Host disconnects, the room ends.
+如果非 Host Player 在对局中断线，其角色会在原地保留 5 秒；如果没有重连，则被淘汰。如果 Host 断线，房间结束。
 
-## Architecture
+## 架构
 
-The implementation should keep core simulation independent from Bubble Tea rendering and networking. Recommended packages:
+实现应保持核心模拟独立于 Bubble Tea 渲染和网络层。推荐包划分：
 
-- `cmd/alpha-force`: executable entrypoint.
-- `internal/app`: top-level mode orchestration.
-- `internal/config`: Local Settings load/save.
-- `internal/game`: deterministic match state, tick loop, map, combat, victory rules.
-- `internal/ai`: Cover AI decisions.
-- `internal/tui`: Bubble Tea models, views, input translation, HUD rendering.
-- `internal/net`: LAN host/client protocol and connection lifecycle.
+- `cmd/alpha-force`：可执行入口。
+- `internal/app`：顶层模式编排。
+- `internal/config`：Local Settings 加载/保存。
+- `internal/game`：确定性对局状态、tick 循环、地图、战斗、胜利规则。
+- `internal/ai`：Cover AI 决策。
+- `internal/tui`：Bubble Tea 模型、视图、输入翻译、HUD 渲染。
+- `internal/net`：LAN Host/客户端协议和连接生命周期。
 
-The simulation should accept explicit input commands and emit state snapshots/events. TUI and networking should translate user input or wire messages into those simulation inputs rather than embedding game rules.
+模拟应接受显式输入命令，并输出状态快照/事件。TUI 和网络层应将用户输入或线路消息翻译为这些模拟输入，而不是内嵌游戏规则。
 
-## Data Flow
+## 数据流
 
 Solo Mode:
 
-1. User selects Solo Mode from the menu.
-2. The app creates a local match with one Player Character and Computer Opponents.
-3. Bubble Tea input is translated into simulation commands.
-4. The fixed tick loop advances movement, AI, combat, reloads, elimination, and victory.
-5. The TUI renders snapshots and recent events.
+1. 用户从菜单选择 Solo Mode。
+2. 应用创建一局本地对局，包含一个 Player Character 和若干 Computer Opponent。
+3. Bubble Tea 输入被翻译为模拟命令。
+4. 固定 tick 循环推进移动、AI、战斗、装弹、淘汰和胜利。
+5. TUI 渲染快照和最近事件。
 
 Online Room Mode:
 
-1. Host Player selects Create Room and enters the Lobby.
-2. Joining Players select Join Room and enter the Host IP.
-3. The Host accepts clients and broadcasts Lobby state.
-4. The Host Player manually starts the match.
-5. Clients send input commands to the Host.
-6. The Host advances the fixed tick simulation and broadcasts snapshots.
-7. Clients render snapshots and connection state.
+1. Host Player 选择 Create Room 并进入 Lobby。
+2. 加入的 Player 选择 Join Room 并输入 Host IP。
+3. Host 接受客户端并广播 Lobby 状态。
+4. Host Player 手动开始对局。
+5. 客户端向 Host 发送输入命令。
+6. Host 推进固定 tick 模拟并广播快照。
+7. 客户端渲染快照和连接状态。
 
-## Error Handling
+## 错误处理
 
-The TUI should show actionable messages for invalid IP input, failed connection, port bind failure, host disconnect, unsupported terminal size, and nickname truncation.
+TUI 应为无效 IP 输入、连接失败、端口绑定失败、Host 断线、不支持的终端尺寸和昵称截断显示可操作提示。
 
-Unexpected network messages should be ignored or rejected without crashing the Host. A client that stops responding during a match follows the disconnect rule.
+异常网络消息应被忽略或拒绝，且不能导致 Host 崩溃。对局中停止响应的客户端按断线规则处理。
 
-## Testing And Verification
+## 测试和验证
 
-Core simulation should have unit tests for movement blocking, Hitscan Shot resolution, reload timing, health changes, elimination, Match Victory, and Computer Opponent count.
+核心模拟应包含移动阻挡、Hitscan Shot 结算、装弹时序、生命值变化、淘汰、Match Victory 和 Computer Opponent 数量的单元测试。
 
-AI tests should cover target selection, basic cover selection, reload behavior near cover, and fallback repositioning.
+AI 测试应覆盖目标选择、基础掩体选择、靠近掩体时的装弹行为，以及兜底重新定位。
 
-Networking tests should cover host/client message encoding, Lobby join flow, start flow, snapshot broadcast, and disconnect handling.
+网络测试应覆盖 Host/客户端消息编码、Lobby 加入流程、开始流程、快照广播和断线处理。
 
-Manual acceptance requires:
+手动验收要求：
 
-- Completing a Solo Mode match.
-- Completing a two-player LAN Online Room Mode match.
-- Verifying movement, aiming, shooting, reloading, Computer Opponents, health changes, elimination, Match Victory, HUD state, and event log.
+- 完成一局 Solo Mode 对局。
+- 完成一局双人 LAN Online Room Mode 对局。
+- 验证移动、瞄准、射击、装弹、Computer Opponent、生命值变化、淘汰、Match Victory、HUD 状态和事件日志。
 
-## Out Of Scope
+## 范围外
 
-The first version does not include public matchmaking, relay servers, NAT traversal, multiple maps, random maps, multiple weapon classes, advanced squad tactics, fog of war, respawning, revives, match history, leaderboard, complex reconnect recovery, or host migration.
+第一版不包含公开匹配、中继服务器、NAT 穿透、多地图、随机地图、多武器类型、高级小队战术、战争迷雾、重生、复活、对局历史、排行榜、复杂重连恢复或 Host 迁移。

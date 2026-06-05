@@ -1,22 +1,22 @@
-# Issue 007: Add host-authoritative PvPvE combat and victory online
+# 问题 007：添加 Host-authoritative 在线 PvPvE 战斗和胜利
 
-## What to build
+## 要构建什么
 
-Extend Online Room Mode from synchronized movement to a complete host-authoritative Free-For-All PvPvE match. Add Basic Rifle combat, Computer Opponents, lightweight Cover AI, health, elimination, event logs, and Match Victory to the networked match.
+将 Online Room Mode 从同步移动扩展为完整的 host-authoritative Free-For-All PvPvE 对局。为联网对局添加 Basic Rifle 战斗、Computer Opponent、轻量 Cover AI、生命值、淘汰、事件日志和 Match Victory。
 
-This slice should complete the core two-player LAN acceptance path.
+这个切片应完成核心双人 LAN 验收路径。
 
-## Acceptance criteria
+## 验收标准
 
-- [ ] Online Room Mode creates Computer Opponents based on Player count: at least 2, normally 2 per Player, maximum 12.
-- [ ] The Host resolves all Hitscan Shots, reloads, health changes, eliminations, AI behavior, and Match Victory.
-- [ ] Players are hostile to every other Player.
-- [ ] Computer Opponents are hostile to all Players.
-- [ ] The last surviving Player wins.
-- [ ] If all Players are eliminated by Computer Opponents, the Computer Opponents win.
-- [ ] All clients render consistent health, ammo, eliminations, shot tracers, and recent event logs from Host snapshots.
+- [ ] Online Room Mode 根据 Player 数量创建 Computer Opponent：至少 2 个，通常每名 Player 2 个，最多 12 个。
+- [ ] Host 结算所有 Hitscan Shot、装弹、生命值变化、淘汰、AI 行为和 Match Victory。
+- [ ] Player 与所有其他 Player 敌对。
+- [ ] Computer Opponent 与所有 Player 敌对。
+- [ ] 最后存活的 Player 获胜。
+- [ ] 如果所有 Player 都被 Computer Opponent 淘汰，则 Computer Opponent 获胜。
+- [ ] 所有客户端都从 Host 快照渲染一致的生命值、弹药、淘汰、射击轨迹和最近事件日志。
 
-## Blocked by
+## 阻塞项
 
-- Issue 004
-- Issue 006
+- 问题 004
+- 问题 006

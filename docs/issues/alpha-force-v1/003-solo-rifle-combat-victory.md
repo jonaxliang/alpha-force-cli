@@ -1,21 +1,21 @@
-# Issue 003: Add Basic Rifle combat and Solo Mode victory
+# 问题 003：添加 Basic Rifle 战斗和 Solo Mode 胜利
 
-## What to build
+## 要构建什么
 
-Turn Solo Mode into a complete combat loop using the Basic Rifle. Add Hitscan Shot resolution, ammunition, reload timing, firing cooldown, health changes, elimination, short-lived shot tracers, basic Computer Opponents, and Solo Mode Match Victory.
+使用 Basic Rifle 将 Solo Mode 变成完整战斗循环。添加 Hitscan Shot 结算、弹药、装弹时序、开火冷却、生命值变化、淘汰、短时显示的射击轨迹、基础 Computer Opponent，以及 Solo Mode Match Victory。
 
-This slice should produce the first complete Solo Mode match, even if Computer Opponents still use simple movement before Cover AI is implemented.
+这个切片应产出第一个完整 Solo Mode 对局，即使在实现 Cover AI 前 Computer Opponent 仍然只使用简单移动。
 
-## Acceptance criteria
+## 验收标准
 
-- [ ] Player Characters and Computer Opponents start with 100 health.
-- [ ] The Basic Rifle deals 25 damage, has 8 rounds, a 0.4-second firing cooldown, and a 1.5-second reload time.
-- [ ] Fire Input resolves a Hitscan Shot against the first combatant, Wall, or Half Cover.
-- [ ] Shot tracers are visible briefly in the TUI.
-- [ ] Health, ammunition, reload state, eliminations, and recent events update in the HUD.
-- [ ] Solo Mode ends in victory when all Computer Opponents are eliminated.
-- [ ] Solo Mode ends in failure when the local Player Character is eliminated.
+- [ ] Player Character 和 Computer Opponent 初始生命值为 100。
+- [ ] Basic Rifle 造成 25 点伤害，弹匣 8 发，开火冷却 0.4 秒，装弹时间 1.5 秒。
+- [ ] Fire Input 会沿第一个命中的战斗单位、Wall 或 Half Cover 结算 Hitscan Shot。
+- [ ] 射击轨迹会在 TUI 中短暂可见。
+- [ ] HUD 会更新生命值、弹药、装弹状态、淘汰和最近事件。
+- [ ] 当所有 Computer Opponent 被淘汰时，Solo Mode 以胜利结束。
+- [ ] 当本地 Player Character 被淘汰时，Solo Mode 以失败结束。
 
-## Blocked by
+## 阻塞项
 
-- Issue 002
+- 问题 002

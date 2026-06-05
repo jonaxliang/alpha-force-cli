@@ -1,21 +1,21 @@
-# ADR 0001: Use Go and Bubble Tea for the LAN TUI Game
+# ADR 0001：使用 Go 和 Bubble Tea 构建 LAN TUI 游戏
 
-## Status
+## 状态
 
-Accepted
+已采纳
 
-## Context
+## 背景
 
-The first version is a terminal-based top-down semi-real-time tactical shooter. It supports Solo Mode and Online Room Mode. Online Room Mode targets LAN direct connection, with the Host Player running the room and participating in the match.
+第一版是基于终端的上帝视角半实时战术射击游戏。它支持 Solo Mode 和 Online Room Mode。Online Room Mode 面向 LAN 直连，Host Player 负责运行房间并参与对局。
 
-The game needs a responsive TUI, keyboard and optional mouse input, deterministic simulation ticks, and simple local networking.
+游戏需要响应流畅的 TUI、键盘输入和可选鼠标输入、确定性的模拟 tick，以及简单的本地网络能力。
 
-## Decision
+## 决策
 
-Use Go with Bubble Tea as the primary technology stack.
+使用 Go 和 Bubble Tea 作为主要技术栈。
 
-## Consequences
+## 影响
 
-Go provides a straightforward path to a single distributable binary and built-in networking primitives for LAN host/client communication. Bubble Tea provides a mature terminal UI event loop and supports keyboard and mouse-oriented input patterns needed by the game.
+Go 可以直接产出单一可分发二进制，并内置 LAN Host/客户端通信所需的网络基础能力。Bubble Tea 提供成熟的终端 UI 事件循环，也支持游戏所需的键盘和鼠标输入模式。
 
-This choice favors fast implementation and distribution over the lower-level control of Rust/Ratatui or the package ecosystem familiarity of Node.js/Ink.
+这个选择优先考虑快速实现和分发，而不是 Rust/Ratatui 的更底层控制能力，或 Node.js/Ink 更熟悉的包生态。

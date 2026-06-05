@@ -7,6 +7,7 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"alpha-force-cli/internal/config"
 	"alpha-force-cli/internal/game"
@@ -16,6 +17,42 @@ import (
 const (
 	minWidth  = 100
 	minHeight = 32
+)
+
+var (
+	menuTitleStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#F8FAFC")).
+			Background(lipgloss.Color("#2563EB")).
+			Bold(true).
+			Padding(0, 2)
+	menuSubtitleStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#67E8F9")).
+				Bold(true)
+	menuPanelStyle = lipgloss.NewStyle().
+			Width(78).
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#38BDF8")).
+			Background(lipgloss.Color("#111827")).
+			Padding(2, 4)
+	menuSectionStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#FACC15")).
+				Bold(true)
+	menuActiveItemStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#0F172A")).
+				Background(lipgloss.Color("#FACC15")).
+				Bold(true).
+				Padding(0, 1)
+	menuItemStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#E5E7EB")).
+			Padding(0, 1)
+	menuMetaStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#A7F3D0"))
+	menuStatusStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#FDE68A"))
+	menuWarningStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#FDBA74"))
+	menuHelpStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#94A3B8"))
 )
 
 type screen int
@@ -93,7 +130,7 @@ func NewModel(settings config.Settings, warnings []string) Model {
 		settings: settings,
 		warnings: warnings,
 		screen:   screenMenu,
-		status:   "Select a mode or open Local Settings.",
+		status:   "选择模式，或打开本地设置。",
 		input:    input,
 	}
 }
@@ -259,6 +296,10 @@ func (m Model) View() string {
 		return m.resizeView()
 	}
 
+	if m.screen == screenMenu {
+		return m.menuView()
+	}
+
 	var b strings.Builder
 	b.WriteString("Alpha Force\n")
 	b.WriteString("===========\n\n")
@@ -273,8 +314,6 @@ func (m Model) View() string {
 	}
 
 	switch m.screen {
-	case screenMenu:
-		b.WriteString(m.menuView())
 	case screenSettings:
 		b.WriteString(m.settingsView())
 	case screenEditNickname:
@@ -305,7 +344,36 @@ func (m Model) View() string {
 	} else {
 		b.WriteString("Controls: up/down or j/k to move, enter to select, esc to go back, q to quit.")
 	}
-	return b.String()
+	view := b.String()
+	if m.screen == screenSolo || m.screen == screenOnline {
+		return centerBlock(view, m.width)
+	}
+	return view
+}
+
+func centerBlock(view string, width int) string {
+	if width <= 0 {
+		return view
+	}
+	lines := strings.Split(view, "\n")
+	blockWidth := 0
+	for _, line := range lines {
+		if lineWidth := lipgloss.Width(line); lineWidth > blockWidth {
+			blockWidth = lineWidth
+		}
+	}
+	if blockWidth >= width {
+		return view
+	}
+
+	padding := strings.Repeat(" ", (width-blockWidth)/2)
+	for i, line := range lines {
+		if line == "" {
+			continue
+		}
+		lines[i] = padding + line
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -321,16 +389,16 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "Solo Mode":
 			m.match = game.NewSoloMatch(m.settings.Nickname)
 			m.screen = screenSolo
-			m.status = "Solo match started."
+			m.status = "单人对局已开始。"
 			return m, soloTickCmd()
 		case "Create Room":
-			m.status = fmt.Sprintf("Creating room on port %d...", m.settings.DefaultPort)
+			m.status = fmt.Sprintf("正在端口 %d 创建房间...", m.settings.DefaultPort)
 			return m, startHostCmd(m.settings.DefaultPort, m.settings.Nickname)
 		case "Join Room":
 			m.startEditor(screenJoinHost, "127.0.0.1", 64)
 		case "Local Settings":
 			m.screen = screenSettings
-			m.status = "Edit nickname, default port, or mouse input preference."
+			m.status = "编辑昵称、默认端口或鼠标输入偏好。"
 		case "Quit":
 			return m, tea.Quit
 		}
@@ -446,16 +514,57 @@ func (m *Model) startEditor(next screen, value string, limit int) {
 }
 
 func (m Model) menuView() string {
+	items := []struct {
+		label string
+		desc  string
+	}{
+		{label: "单人模式", desc: "离线进入预设地图，对抗电脑敌人"},
+		{label: "创建房间", desc: fmt.Sprintf("作为 Host 在端口 %d 开启 LAN 房间", m.settings.DefaultPort)},
+		{label: "加入房间", desc: "输入 Host IP 和端口，加入局域网房间"},
+		{label: "本地设置", desc: "修改昵称、端口和鼠标输入偏好"},
+		{label: "退出", desc: "关闭 Alpha Force"},
+	}
+
 	var b strings.Builder
-	b.WriteString("Main Menu\n\n")
-	for i, item := range menuItems() {
-		b.WriteString(cursorPrefix(i == m.menuCursor))
-		b.WriteString(item)
+	b.WriteString(menuTitleStyle.Render("ALPHA FORCE"))
+	b.WriteByte('\n')
+	b.WriteString(menuSubtitleStyle.Render("战术终端 / LAN PvPvE"))
+	b.WriteString("\n\n")
+	if len(m.warnings) > 0 {
+		for _, warning := range m.warnings {
+			b.WriteString(menuWarningStyle.Render("! " + warning))
+			b.WriteByte('\n')
+		}
 		b.WriteByte('\n')
 	}
-	b.WriteString("\nCurrent player: ")
-	b.WriteString(m.settings.Nickname)
-	return b.String()
+	b.WriteString(menuSectionStyle.Render("主菜单"))
+	b.WriteString("\n\n")
+	for i, item := range items {
+		active := i == m.menuCursor
+		cursor := "  "
+		if active {
+			cursor = "▶ "
+		}
+		row := fmt.Sprintf("%s%-10s  %s", cursor, item.label, item.desc)
+		if active {
+			b.WriteString(menuActiveItemStyle.Render(row))
+		} else {
+			b.WriteString(menuItemStyle.Render(row))
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("\n")
+	b.WriteString(menuMetaStyle.Render(fmt.Sprintf("当前玩家：%s   默认端口：%d   鼠标输入：%s", m.settings.Nickname, m.settings.DefaultPort, onOffCN(m.settings.MouseInput))))
+	b.WriteString("\n\n")
+	b.WriteString(menuStatusStyle.Render(m.status))
+	b.WriteString("\n\n")
+	b.WriteString(menuHelpStyle.Render("↑/↓ 或 j/k 选择    Enter 确认    Esc 返回    Q 退出"))
+
+	panel := menuPanelStyle.Render(b.String())
+	if m.width <= 0 || m.height <= 0 {
+		return panel
+	}
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panel)
 }
 
 func (m Model) settingsView() string {
@@ -532,6 +641,13 @@ func onOff(value bool) string {
 		return "On"
 	}
 	return "Off"
+}
+
+func onOffCN(value bool) string {
+	if value {
+		return "开启"
+	}
+	return "关闭"
 }
 
 func saveSettings(settings config.Settings) tea.Cmd {

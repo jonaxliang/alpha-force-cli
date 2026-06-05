@@ -1,18 +1,18 @@
-# Issue 008: Implement disconnect and room failure rules
+# 问题 008：实现断线和房间失败规则
 
-## What to build
+## 要构建什么
 
-Handle Online Room Mode connection failures during Lobby and match play. Non-Host Player disconnects during a match should leave the character in place for 5 seconds, then eliminate that character if the player has not recovered. Host disconnects should end the room for clients.
+处理 Online Room Mode 在 Lobby 和对局期间的连接失败。非 Host Player 在对局中断线时，其角色应在原地停留 5 秒；如果玩家未恢复连接，则淘汰该角色。Host 断线时，客户端的房间应结束。
 
-## Acceptance criteria
+## 验收标准
 
-- [ ] Lobby clients see a clear message if the Host disconnects before the match starts.
-- [ ] Match clients see a clear message if the Host disconnects during the match.
-- [ ] A non-Host Player disconnect during a match leaves their character in place for 5 seconds.
-- [ ] If the non-Host Player does not recover within 5 seconds, the Host eliminates their character.
-- [ ] Disconnect-driven elimination appears in the event log.
-- [ ] Room shutdown does not crash the TUI.
+- [ ] 如果 Host 在对局开始前断线，Lobby 客户端会看到清晰提示。
+- [ ] 如果 Host 在对局中断线，对局中的客户端会看到清晰提示。
+- [ ] 非 Host Player 在对局中断线时，其角色会原地停留 5 秒。
+- [ ] 如果非 Host Player 未在 5 秒内恢复，Host 会淘汰该角色。
+- [ ] 由断线触发的淘汰会出现在事件日志中。
+- [ ] 房间关闭不会导致 TUI 崩溃。
 
-## Blocked by
+## 阻塞项
 
-- Issue 007
+- 问题 007

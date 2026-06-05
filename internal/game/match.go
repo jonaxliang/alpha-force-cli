@@ -172,6 +172,7 @@ func (m *Match) MoveLocal(direction Direction) bool {
 	if m.outcome != OutcomeActive || !m.local.Alive {
 		return false
 	}
+	m.local.Aim = direction
 	next := m.local.Position.Add(direction.Delta())
 	if !m.arena.IsPassable(next) || m.isOccupied(next) {
 		return false
