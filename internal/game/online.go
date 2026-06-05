@@ -228,6 +228,7 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		}
 		for i := range m.computers {
 			advanceWeaponTimers(&m.computers[i], delta)
+			advanceComputerMovementTimer(&m.computers[i], delta)
 		}
 	}
 	for i := range m.players {
@@ -552,6 +553,9 @@ func (m *OnlineMatch) applyOnlineComputerDecision(computer *Combatant, decision 
 	case ai.ActionMoveTowardCover, ai.ActionReposition:
 		next := positionFromAI(decision.MoveTo)
 		if next == computer.Position || !m.arena.IsPassable(next) || m.isOccupiedByOther(next, computer.ID) {
+			return
+		}
+		if !consumeComputerMovement(computer) {
 			return
 		}
 		if direction, aligned := directionBetween(computer.Position, next); aligned {

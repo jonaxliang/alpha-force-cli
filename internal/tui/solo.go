@@ -139,8 +139,6 @@ func (m Model) renderMap() []string {
 	for _, opponent := range m.match.ComputerOpponents() {
 		units = append(units, tacticalUnit{
 			Position: opponent.Position,
-			Name:     opponent.Nickname,
-			Symbol:   'C',
 			Aim:      opponent.Aim,
 			Kind:     tacticalUnitComputer,
 			Alive:    opponent.Alive,
@@ -150,8 +148,6 @@ func (m Model) renderMap() []string {
 	local := m.match.LocalPlayer()
 	units = append(units, tacticalUnit{
 		Position: local.Position,
-		Name:     local.Nickname,
-		Symbol:   '@',
 		Aim:      local.Aim,
 		Kind:     tacticalUnitLocal,
 		Alive:    local.Alive,
@@ -167,28 +163,38 @@ func (m Model) renderStatusPanel() []string {
 	lines := []string{
 		"战况 HUD",
 		"--------",
-		"本地 Player: " + local.Nickname,
+	}
+	if banner := soloOutcomeBanner(m.match.Outcome()); banner != "" {
+		lines = append(lines, banner)
+	}
+	lines = append(lines,
+		"本地 Player: "+local.Nickname,
 		fmt.Sprintf("生命值: %d/%d", local.Health, game.StartingHealth),
+	)
+	if alert := localDamageAlert(local.Nickname, local.Health, events); alert != "" {
+		lines = append(lines, alert)
+	}
+	lines = append(lines,
 		fmt.Sprintf("弹药: %d/%d", local.AmmoCurrent, local.AmmoMax),
 		reloadLine(local),
-		"瞄准: " + local.Aim.String(),
+		"瞄准: "+local.Aim.String(),
 		fmt.Sprintf("淘汰数: %d", local.Eliminations),
-		"对局结果: " + m.match.Outcome().String(),
+		"对局结果: "+m.match.Outcome().String(),
 		fmt.Sprintf("Computer Opponents: %d/%d", m.match.AliveOpponentCount(), totalOpponents),
 		"Connection: Solo",
 		"",
 		"图例",
 		"----",
-		"@ 本地 Player",
-		"C Computer Opponent",
+		"▲ 本地 Player",
+		"▵ Computer Opponent",
 		"█ Wall",
 		"▰ Half Cover",
 		"× 射击轨迹",
-		"x 已淘汰",
+		"× 已淘汰",
 		"",
 		"事件日志",
 		"--------",
-	}
+	)
 
 	for i := 0; i < 5; i++ {
 		line := "  "

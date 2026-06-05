@@ -207,6 +207,37 @@ func TestOnlineMatchComputerOpponentCountFollowsPlayerCountBounds(t *testing.T) 
 	}
 }
 
+func TestOnlineMatchComputerOpponentMovementWaitsForAccumulatedTickTime(t *testing.T) {
+	arena := testArena(
+		[]string{
+			"#######",
+			"#..#..#",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 5, Y: 1}, {X: 5, Y: 2}},
+	)
+	arena.PlayerSpawns = []game.Position{{X: 1, Y: 1}}
+	match, err := game.NewOnlineMatch(arena, []game.OnlinePlayer{{ID: "host", Nickname: "Host"}})
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+
+	start := onlineComputerPosition(t, match.Snapshot(), "cpu-1")
+	for i := 0; i < 3; i++ {
+		snapshot := match.Tick(100 * time.Millisecond)
+		if got := onlineComputerPosition(t, snapshot, "cpu-1"); got != start {
+			t.Fatalf("computer moved after %d00ms to %+v, want throttled at %+v", i+1, got, start)
+		}
+	}
+
+	snapshot := match.Tick(100 * time.Millisecond)
+	if got := onlineComputerPosition(t, snapshot, "cpu-1"); got == start {
+		t.Fatalf("computer position = %+v after enough accumulated time, want one movement step", got)
+	}
+}
+
 func TestOnlineMatchAppliesInputAndBlocksWallHalfCoverAndOccupied(t *testing.T) {
 	arena := testArena(
 		[]string{
@@ -633,6 +664,17 @@ func onlinePlayerSnapshot(t *testing.T, snapshot game.OnlineSnapshot, id string)
 	}
 	t.Fatalf("snapshot missing player %q: %+v", id, snapshot.Players)
 	return game.OnlinePlayerSnapshot{}
+}
+
+func onlineComputerPosition(t *testing.T, snapshot game.OnlineSnapshot, id string) game.Position {
+	t.Helper()
+	for _, computer := range snapshot.Computers {
+		if computer.ID == id {
+			return computer.Position
+		}
+	}
+	t.Fatalf("snapshot missing computer %q: %+v", id, snapshot.Computers)
+	return game.Position{}
 }
 
 func containsEvent(events []string, want string) bool {

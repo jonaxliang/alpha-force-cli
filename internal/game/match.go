@@ -22,6 +22,8 @@ const (
 	TracerLifetime       = 250 * time.Millisecond
 )
 
+const computerOpponentMoveInterval = 400 * time.Millisecond
+
 type Tile int
 
 const (
@@ -70,6 +72,7 @@ type Combatant struct {
 	Reloading         bool
 	ReloadRemaining   time.Duration
 	CooldownRemaining time.Duration
+	movementElapsed   time.Duration
 }
 
 type Match struct {

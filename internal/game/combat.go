@@ -69,6 +69,7 @@ func (m *Match) Tick(delta time.Duration) {
 	advanceWeaponTimers(&m.local, delta)
 	for i := range m.opponents {
 		advanceWeaponTimers(&m.opponents[i], delta)
+		advanceComputerMovementTimer(&m.opponents[i], delta)
 	}
 
 	m.runComputerOpponents()
@@ -182,11 +183,29 @@ func (m *Match) applyComputerDecision(opponent *Combatant, decision ai.Decision)
 		if next == opponent.Position || !m.arena.IsPassable(next) || m.isOccupied(next) {
 			return
 		}
+		if !consumeComputerMovement(opponent) {
+			return
+		}
 		if direction, aligned := directionBetween(opponent.Position, next); aligned {
 			opponent.Aim = direction
 		}
 		opponent.Position = next
 	}
+}
+
+func advanceComputerMovementTimer(combatant *Combatant, delta time.Duration) {
+	combatant.movementElapsed += delta
+	if combatant.movementElapsed > computerOpponentMoveInterval {
+		combatant.movementElapsed = computerOpponentMoveInterval
+	}
+}
+
+func consumeComputerMovement(combatant *Combatant) bool {
+	if combatant.movementElapsed < computerOpponentMoveInterval {
+		return false
+	}
+	combatant.movementElapsed -= computerOpponentMoveInterval
+	return true
 }
 
 func (m *Match) aiWorldFor(opponent *Combatant) ai.World {

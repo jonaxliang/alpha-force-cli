@@ -27,6 +27,26 @@ func TestComputerOpponentFiresWhenCoverAIHasClearShot(t *testing.T) {
 	}
 }
 
+func TestComputerOpponentFireIsNotBlockedByMovementThrottle(t *testing.T) {
+	match := NewMatch(testArenaForCoverAI(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		Position{X: 1, Y: 1},
+		[]Position{{X: 5, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+	match.opponents[1].Alive = false
+	match.opponents[0].CooldownRemaining = 0
+
+	match.Tick(100 * time.Millisecond)
+
+	if local := match.LocalPlayer(); local.Health != StartingHealth-BasicRifleDamage {
+		t.Fatalf("local health = %d, want hit before movement interval elapses", local.Health)
+	}
+}
+
 func TestComputerOpponentReloadsInPlaceWhenEmptyAndProtectedByCover(t *testing.T) {
 	match := NewMatch(testArenaForCoverAI(
 		[]string{
@@ -40,7 +60,7 @@ func TestComputerOpponentReloadsInPlaceWhenEmptyAndProtectedByCover(t *testing.T
 	match.opponents[1].Alive = false
 	match.opponents[0].AmmoCurrent = 0
 
-	match.Tick(time.Millisecond)
+	match.Tick(computerOpponentMoveInterval)
 
 	opponent := match.opponents[0]
 	if !opponent.Reloading {
@@ -65,7 +85,7 @@ func TestComputerOpponentMovesTowardUsefulCoverBeforeReloadingWhenExposed(t *tes
 	match.opponents[1].Alive = false
 	match.opponents[0].AmmoCurrent = 0
 
-	match.Tick(time.Millisecond)
+	match.Tick(computerOpponentMoveInterval)
 
 	opponent := match.opponents[0]
 	if opponent.Position != (Position{X: 4, Y: 1}) {
@@ -73,6 +93,33 @@ func TestComputerOpponentMovesTowardUsefulCoverBeforeReloadingWhenExposed(t *tes
 	}
 	if opponent.Reloading {
 		t.Fatalf("opponent should move toward cover before starting exposed reload")
+	}
+}
+
+func TestComputerOpponentMovementWaitsForAccumulatedTickTime(t *testing.T) {
+	match := NewMatch(testArenaForCoverAI(
+		[]string{
+			"#######",
+			"#..#..#",
+			"#.....#",
+			"#######",
+		},
+		Position{X: 1, Y: 1},
+		[]Position{{X: 5, Y: 1}, {X: 5, Y: 2}},
+	), "Ace", 2)
+	match.opponents[1].Alive = false
+
+	start := match.opponents[0].Position
+	for i := 0; i < 3; i++ {
+		match.Tick(100 * time.Millisecond)
+		if got := match.opponents[0].Position; got != start {
+			t.Fatalf("opponent moved after %d00ms to %+v, want throttled at %+v", i+1, got, start)
+		}
+	}
+
+	match.Tick(100 * time.Millisecond)
+	if got := match.opponents[0].Position; got == start {
+		t.Fatalf("opponent position = %+v after enough accumulated time, want one movement step", got)
 	}
 }
 
@@ -89,7 +136,7 @@ func TestComputerOpponentRepositionsWhenBlockedAndNoUsefulCover(t *testing.T) {
 	), "Ace", 2)
 	match.opponents[1].Alive = false
 
-	match.Tick(time.Millisecond)
+	match.Tick(computerOpponentMoveInterval)
 
 	if got := match.opponents[0].Position; got == (Position{X: 5, Y: 1}) {
 		t.Fatalf("opponent should reposition when wall blocks shot and no useful cover exists")

@@ -17,8 +17,6 @@ const (
 
 type tacticalUnit struct {
 	Position game.Position
-	Name     string
-	Symbol   rune
 	Aim      game.Direction
 	Kind     tacticalUnitKind
 	Alive    bool
@@ -101,11 +99,10 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 
 	for _, unit := range units {
 		style := tacticalUnitStyle(unit)
-		placeTacticalName(cells, unit.Position, unit.Name, style)
 		if unit.Alive {
 			placeTacticalCell(cells, unit.Position, tacticalUnitText(unit), style)
 		} else {
-			placeTacticalCell(cells, unit.Position, "x ", tacticalDownStyle)
+			placeTacticalCell(cells, unit.Position, "×", tacticalDownStyle)
 		}
 	}
 
@@ -175,53 +172,59 @@ func tacticalUnitStyle(unit tacticalUnit) lipgloss.Style {
 }
 
 func tacticalUnitText(unit tacticalUnit) string {
-	body := string(unit.Symbol)
-	switch unit.Aim {
-	case game.DirectionNorth:
-		return body + "^"
-	case game.DirectionNorthEast:
-		return body + "/"
-	case game.DirectionEast:
-		return body + ">"
-	case game.DirectionSouthEast:
-		return body + "\\"
-	case game.DirectionSouth:
-		return body + "v"
-	case game.DirectionSouthWest:
-		return "/" + body
-	case game.DirectionWest:
-		return "<" + body
-	case game.DirectionNorthWest:
-		return "\\" + body
+	switch unit.Kind {
+	case tacticalUnitLocal, tacticalUnitHost:
+		return filledDirectionGlyph(unit.Aim)
+	case tacticalUnitComputer:
+		return outlineDirectionGlyph(unit.Aim)
 	default:
-		return body + " "
+		return "●"
 	}
 }
 
-func placeTacticalName(cells [][]tacticalCell, position game.Position, name string, style lipgloss.Style) {
-	nameY := position.Y - 1
-	if nameY < 0 || nameY >= len(cells) {
-		return
+func filledDirectionGlyph(aim game.Direction) string {
+	switch aim {
+	case game.DirectionNorth:
+		return "▲"
+	case game.DirectionNorthEast:
+		return "◥"
+	case game.DirectionEast:
+		return "▶"
+	case game.DirectionSouthEast:
+		return "◢"
+	case game.DirectionSouth:
+		return "▼"
+	case game.DirectionSouthWest:
+		return "◣"
+	case game.DirectionWest:
+		return "◀"
+	case game.DirectionNorthWest:
+		return "◤"
+	default:
+		return "●"
 	}
-	nameRunes := []rune(name)
-	nameCells := (len(nameRunes) + tacticalCellWidth - 1) / tacticalCellWidth
-	startX := position.X
-	if startX+nameCells > len(cells[nameY]) {
-		startX = len(cells[nameY]) - nameCells
-	}
-	if startX < 0 {
-		startX = 0
-	}
-	for i := 0; i < len(nameRunes); i += tacticalCellWidth {
-		x := startX + i/tacticalCellWidth
-		if x >= len(cells[nameY]) {
-			return
-		}
-		end := i + tacticalCellWidth
-		if end > len(nameRunes) {
-			end = len(nameRunes)
-		}
-		cells[nameY][x] = tacticalCell{text: padTacticalText(string(nameRunes[i:end])), style: style}
+}
+
+func outlineDirectionGlyph(aim game.Direction) string {
+	switch aim {
+	case game.DirectionNorth:
+		return "▵"
+	case game.DirectionNorthEast:
+		return "◹"
+	case game.DirectionEast:
+		return "▹"
+	case game.DirectionSouthEast:
+		return "◿"
+	case game.DirectionSouth:
+		return "▿"
+	case game.DirectionSouthWest:
+		return "◺"
+	case game.DirectionWest:
+		return "◃"
+	case game.DirectionNorthWest:
+		return "◸"
+	default:
+		return "◇"
 	}
 }
 
@@ -236,11 +239,11 @@ func placeTacticalCell(cells [][]tacticalCell, position game.Position, text stri
 }
 
 func padTacticalText(text string) string {
-	runes := []rune(text)
-	if len(runes) >= tacticalCellWidth {
-		return string(runes[:tacticalCellWidth])
+	width := lipgloss.Width(text)
+	if width >= tacticalCellWidth {
+		return text
 	}
-	return string(runes) + strings.Repeat(" ", tacticalCellWidth-len(runes))
+	return text + strings.Repeat(" ", tacticalCellWidth-width)
 }
 
 func tacticalMapBlank(width int) string {

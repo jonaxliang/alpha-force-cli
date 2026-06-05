@@ -92,8 +92,6 @@ func renderOnlineMap(snapshot game.OnlineSnapshot) []string {
 	for _, computer := range snapshot.Computers {
 		units = append(units, tacticalUnit{
 			Position: computer.Position,
-			Name:     computer.Nickname,
-			Symbol:   'C',
 			Aim:      computer.Aim,
 			Kind:     tacticalUnitComputer,
 			Alive:    computer.Alive,
@@ -101,15 +99,11 @@ func renderOnlineMap(snapshot game.OnlineSnapshot) []string {
 	}
 	for _, player := range snapshot.Players {
 		kind := tacticalUnitPlayer
-		symbol := 'P'
-		if player.IsHost {
+		if player.IsHost || player.ID == "host" {
 			kind = tacticalUnitHost
-			symbol = '@'
 		}
 		units = append(units, tacticalUnit{
 			Position: player.Position,
-			Name:     player.Nickname,
-			Symbol:   symbol,
 			Aim:      player.Aim,
 			Kind:     kind,
 			Alive:    player.Alive,
@@ -129,13 +123,18 @@ func (m Model) renderOnlineStatusPanel() []string {
 	lines := []string{
 		"战况 HUD",
 		"--------",
+	}
+	if banner := onlineOutcomeBanner(*snapshot, m.onlineLocalID); banner != "" {
+		lines = append(lines, banner)
+	}
+	lines = append(lines,
 		fmt.Sprintf("Tick: %d", snapshot.Tick),
-		"Connection: " + connection,
+		"Connection: "+connection,
 		fmt.Sprintf("Players: %d/%d", len(snapshot.Players), game.MaxOnlinePlayers),
 		fmt.Sprintf("Surviving Players: %d", onlineAlivePlayers(snapshot.Players)),
 		fmt.Sprintf("Computer Opponents: %d/%d", onlineAliveComputers(snapshot.Computers), len(snapshot.Computers)),
-		"对局结果: " + snapshot.Outcome.String(),
-	}
+		"对局结果: "+snapshot.Outcome.String(),
+	)
 	if snapshot.WinnerName != "" {
 		lines = append(lines, "Winner: "+snapshot.WinnerName)
 	}
@@ -143,19 +142,24 @@ func (m Model) renderOnlineStatusPanel() []string {
 		"",
 		"图例",
 		"----",
-		"@ Host Player",
-		"P 其他 Player",
-		"C Computer Opponent",
+		"▲ Host Player",
+		"● 其他 Player",
+		"▵ Computer Opponent",
 		"█ Wall",
 		"▰ Half Cover",
 		"× 射击轨迹",
-		"x 已淘汰",
+		"× 已淘汰",
 	)
 	if local != nil {
 		lines = append(lines,
 			"",
 			"Local: "+local.Nickname,
 			fmt.Sprintf("生命值: %d/%d", local.Health, game.StartingHealth),
+		)
+		if alert := localDamageAlert(local.Nickname, local.Health, snapshot.Events); alert != "" {
+			lines = append(lines, alert)
+		}
+		lines = append(lines,
 			fmt.Sprintf("弹药: %d/%d", local.AmmoCurrent, local.AmmoMax),
 			onlineReloadLine(*local),
 			"Aim: "+local.Aim.String(),

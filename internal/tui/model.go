@@ -650,6 +650,62 @@ func onOffCN(value bool) string {
 	return "关闭"
 }
 
+func localDamageAlert(localName string, health int, events []string) string {
+	if damage, ok := damageFromEvents(localName, events); ok {
+		return fmt.Sprintf("!!! 受到攻击！-%d HP !!!", damage)
+	}
+	if health < game.StartingHealth {
+		return fmt.Sprintf("当前受伤：已损失 %d HP", game.StartingHealth-health)
+	}
+	return ""
+}
+
+func damageFromEvents(localName string, events []string) (int, bool) {
+	if localName == "" {
+		return 0, false
+	}
+	needle := " hit " + localName + " for "
+	for _, event := range events {
+		index := strings.Index(event, needle)
+		if index < 0 {
+			continue
+		}
+		amount := strings.TrimSpace(event[index+len(needle):])
+		amount = strings.TrimRight(amount, ".")
+		damage, err := strconv.Atoi(amount)
+		if err == nil && damage > 0 {
+			return damage, true
+		}
+	}
+	return 0, false
+}
+
+func soloOutcomeBanner(outcome game.Outcome) string {
+	switch outcome {
+	case game.OutcomeVictory:
+		return "!!! 对局结束：胜利 !!!"
+	case game.OutcomeFailure:
+		return "!!! 对局结束：失败 !!!"
+	default:
+		return ""
+	}
+}
+
+func onlineOutcomeBanner(snapshot game.OnlineSnapshot, localID string) string {
+	if snapshot.Outcome == game.OutcomeActive {
+		return ""
+	}
+
+	result := "失败"
+	if snapshot.Outcome == game.OutcomeVictory && (snapshot.WinnerID == "" || snapshot.WinnerID == localID) {
+		result = "胜利"
+	}
+	if snapshot.WinnerName != "" {
+		return fmt.Sprintf("!!! 对局结束：%s | Winner: %s !!!", result, snapshot.WinnerName)
+	}
+	return "!!! 对局结束：" + result + " !!!"
+}
+
 func saveSettings(settings config.Settings) tea.Cmd {
 	return func() tea.Msg {
 		return saveSettingsMsg{err: config.Save(settings)}
