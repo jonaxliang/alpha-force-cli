@@ -59,6 +59,14 @@ var (
 				Foreground(lipgloss.Color("#FDBA74")).
 				Background(lipgloss.Color("#7C2D12")).
 				Bold(true)
+	tacticalHitImpactStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#FEF3C7")).
+				Background(lipgloss.Color("#B91C1C")).
+				Bold(true)
+	tacticalBlockImpactStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#FDE68A")).
+					Background(lipgloss.Color("#92400E")).
+					Bold(true)
 	tacticalLocalStyle = lipgloss.NewStyle().
 				Foreground(lipgloss.Color("#FACC15")).
 				Background(lipgloss.Color("#3B2F08")).
@@ -91,12 +99,6 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 		}
 	}
 
-	for _, tracer := range tracers {
-		for _, cell := range tracer.Cells {
-			placeTacticalCell(cells, cell, "××", tacticalTracerStyle)
-		}
-	}
-
 	for _, unit := range units {
 		style := tacticalUnitStyle(unit)
 		if unit.Alive {
@@ -104,6 +106,13 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 		} else {
 			placeTacticalCell(cells, unit.Position, "×", tacticalDownStyle)
 		}
+	}
+
+	for _, tracer := range tracers {
+		for _, cell := range tracer.Cells {
+			placeTacticalCell(cells, cell, "××", tacticalTracerStyle)
+		}
+		placeTacticalImpact(cells, tracer)
 	}
 
 	lines := make([]string, 0, arena.Height+1)
@@ -236,6 +245,19 @@ func placeTacticalCell(cells [][]tacticalCell, position game.Position, text stri
 		return
 	}
 	cells[position.Y][position.X] = tacticalCell{text: padTacticalText(text), style: style}
+}
+
+func placeTacticalImpact(cells [][]tacticalCell, tracer game.Tracer) {
+	switch tracer.Impact {
+	case game.ShotImpactCombatant:
+		if tracer.Eliminated {
+			placeTacticalCell(cells, tracer.ImpactPosition, "K!", tacticalHitImpactStyle)
+			return
+		}
+		placeTacticalCell(cells, tracer.ImpactPosition, "!!", tacticalHitImpactStyle)
+	case game.ShotImpactWall, game.ShotImpactHalfCover:
+		placeTacticalCell(cells, tracer.ImpactPosition, "##", tacticalBlockImpactStyle)
+	}
 }
 
 func padTacticalText(text string) string {

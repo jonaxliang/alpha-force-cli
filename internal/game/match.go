@@ -22,7 +22,10 @@ const (
 	TracerLifetime       = 250 * time.Millisecond
 )
 
-const computerOpponentMoveInterval = 400 * time.Millisecond
+const (
+	computerOpponentMoveInterval = 400 * time.Millisecond
+	computerOpponentFireInterval = 1200 * time.Millisecond
+)
 
 type Tile int
 
@@ -73,6 +76,7 @@ type Combatant struct {
 	ReloadRemaining   time.Duration
 	CooldownRemaining time.Duration
 	movementElapsed   time.Duration
+	fireElapsed       time.Duration
 }
 
 type Match struct {
@@ -118,7 +122,7 @@ func NewMatch(arena Map, localNickname string, opponentCount int) *Match {
 		number := strconv.Itoa(i + 1)
 		match.opponents = append(match.opponents, Combatant{
 			ID:                "cpu-" + number,
-			Nickname:          visibleName("CPU-" + number),
+			Nickname:          visibleName("AI-" + number),
 			Position:          spawn,
 			Aim:               DirectionSouth,
 			Health:            StartingHealth,

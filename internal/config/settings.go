@@ -15,16 +15,18 @@ const (
 )
 
 type Settings struct {
-	Nickname    string `json:"nickname"`
-	DefaultPort int    `json:"default_port"`
-	MouseInput  bool   `json:"mouse_input"`
+	Nickname      string `json:"nickname"`
+	DefaultPort   int    `json:"default_port"`
+	MouseInput    bool   `json:"mouse_input"`
+	SetupComplete bool   `json:"setup_complete"`
 }
 
 func DefaultSettings() Settings {
 	return Settings{
-		Nickname:    "Player",
-		DefaultPort: DefaultPort,
-		MouseInput:  false,
+		Nickname:      "Player",
+		DefaultPort:   DefaultPort,
+		MouseInput:    false,
+		SetupComplete: true,
 	}
 }
 
@@ -37,7 +39,9 @@ func Load() (Settings, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return DefaultSettings(), nil
+			settings := DefaultSettings()
+			settings.SetupComplete = false
+			return settings, nil
 		}
 		return DefaultSettings(), err
 	}

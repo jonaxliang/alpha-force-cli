@@ -120,6 +120,9 @@ func TestSoloMatchCreatesPresetMapAndOpponents(t *testing.T) {
 	if len(match.ComputerOpponents()) < 2 {
 		t.Fatalf("computer opponent count = %d, want at least 2", len(match.ComputerOpponents()))
 	}
+	if got := match.ComputerOpponents()[0].Nickname; got != "AI-1" {
+		t.Fatalf("computer opponent nickname = %q, want AI-1", got)
+	}
 }
 
 func TestMatchOpponentCountFollowsV1Bounds(t *testing.T) {
@@ -204,6 +207,21 @@ func TestOnlineMatchComputerOpponentCountFollowsPlayerCountBounds(t *testing.T) 
 				t.Fatalf("computer opponents = %d, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestOnlineMatchUsesAIComputerOpponentNames(t *testing.T) {
+	match, err := game.NewOnlineMatch(onlineCombatArena(), []game.OnlinePlayer{{ID: "host", Nickname: "Host"}})
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+
+	snapshot := match.Snapshot()
+	if len(snapshot.Computers) == 0 {
+		t.Fatalf("online match should create computer opponents")
+	}
+	if got := snapshot.Computers[0].Nickname; got != "AI-1" {
+		t.Fatalf("computer opponent nickname = %q, want AI-1", got)
 	}
 }
 
@@ -401,7 +419,7 @@ func TestOnlineMatchComputerOpponentsCanWinWhenAllPlayersEliminated(t *testing.T
 
 	host := onlinePlayerSnapshot(t, snapshot, "host")
 	if host.Alive || host.Health != 0 {
-		t.Fatalf("host after CPU assault = %+v, want eliminated", host)
+		t.Fatalf("host after AI assault = %+v, want eliminated", host)
 	}
 	if snapshot.Outcome != game.OutcomeFailure || snapshot.WinnerID != "computers" || snapshot.WinnerName != "Computer Opponents" {
 		t.Fatalf("snapshot outcome = %s winner %q/%q, want computer opponents win", snapshot.Outcome, snapshot.WinnerID, snapshot.WinnerName)
@@ -611,6 +629,34 @@ func TestComputerOpponentsCanEliminateLocalPlayerForSoloFailure(t *testing.T) {
 	}
 }
 
+func TestComputerOpponentFireCadenceIsSlowerThanBasicRifleCooldown(t *testing.T) {
+	match := game.NewMatch(testArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 4, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+
+	match.Tick(3 * time.Second)
+	afterFirstShot := match.LocalPlayer().Health
+	if afterFirstShot != game.StartingHealth-game.BasicRifleDamage {
+		t.Fatalf("local health after first AI shot = %d, want %d", afterFirstShot, game.StartingHealth-game.BasicRifleDamage)
+	}
+
+	match.Tick(game.BasicRifleCooldown)
+	if got := match.LocalPlayer().Health; got != afterFirstShot {
+		t.Fatalf("AI fired again after only BasicRifleCooldown: health = %d, want %d", got, afterFirstShot)
+	}
+
+	match.Tick(800 * time.Millisecond)
+	if got, want := match.LocalPlayer().Health, afterFirstShot-game.BasicRifleDamage; got != want {
+		t.Fatalf("AI did not fire after slower cadence elapsed: health = %d, want %d", got, want)
+	}
+}
+
 func TestTracersDecayOverTicks(t *testing.T) {
 	match := game.NewMatch(testArena(
 		[]string{
@@ -630,6 +676,77 @@ func TestTracersDecayOverTicks(t *testing.T) {
 	match.Tick(game.TracerLifetime)
 	if len(match.Tracers()) != 0 {
 		t.Fatalf("expected tracer to expire after %s", game.TracerLifetime)
+	}
+}
+
+func TestShotTracerIncludesImpactFeedback(t *testing.T) {
+	match := game.NewMatch(testArena(
+		[]string{
+			"######",
+			"#....#",
+			"######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 4, Y: 1}},
+	), "Ace", 2)
+	match.SetLocalAim(game.DirectionEast)
+
+	var result game.ShotResult
+	for i := 0; i < game.StartingHealth/game.BasicRifleDamage; i++ {
+		result = match.FireLocal()
+		if !result.Fired {
+			t.Fatalf("expected local fire %d to succeed", i+1)
+		}
+		if !result.Eliminated {
+			match.Tick(game.BasicRifleCooldown)
+		}
+	}
+	if !result.Eliminated {
+		t.Fatalf("final shot should eliminate target: %+v", result)
+	}
+
+	tracers := match.Tracers()
+	if len(tracers) != 1 {
+		t.Fatalf("tracer count = %d, want 1", len(tracers))
+	}
+	if tracers[0].Impact != game.ShotImpactCombatant {
+		t.Fatalf("tracer impact = %v, want combatant", tracers[0].Impact)
+	}
+	if got, want := tracers[0].ImpactPosition, (game.Position{X: 3, Y: 1}); got != want {
+		t.Fatalf("tracer impact position = %+v, want %+v", got, want)
+	}
+	if !tracers[0].Eliminated {
+		t.Fatalf("lethal tracer should be marked eliminated: %+v", tracers[0])
+	}
+}
+
+func TestOnlineShotTracerIncludesImpactFeedback(t *testing.T) {
+	match, err := game.NewOnlineMatch(onlineCombatArena(), []game.OnlinePlayer{
+		{ID: "host", Nickname: "Host"},
+		{ID: "p1", Nickname: "Guest"},
+	})
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+
+	aim := game.DirectionEast
+	var snapshot game.OnlineSnapshot
+	for i := 0; i < game.StartingHealth/game.BasicRifleDamage; i++ {
+		match.ApplyInput(game.OnlineInput{PlayerID: "host", Aim: &aim, Fire: true})
+		snapshot = match.Tick(game.BasicRifleCooldown)
+	}
+
+	if len(snapshot.Tracers) != 1 {
+		t.Fatalf("snapshot tracer count = %d, want 1", len(snapshot.Tracers))
+	}
+	if snapshot.Tracers[0].Impact != game.ShotImpactCombatant {
+		t.Fatalf("snapshot tracer impact = %v, want combatant", snapshot.Tracers[0].Impact)
+	}
+	if got, want := snapshot.Tracers[0].ImpactPosition, (game.Position{X: 3, Y: 1}); got != want {
+		t.Fatalf("snapshot tracer impact position = %+v, want %+v", got, want)
+	}
+	if !snapshot.Tracers[0].Eliminated {
+		t.Fatalf("lethal snapshot tracer should be marked eliminated: %+v", snapshot.Tracers[0])
 	}
 }
 

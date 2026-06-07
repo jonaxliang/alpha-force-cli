@@ -20,6 +20,20 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 ./bin/alpha-force
 ```
 
+## Package
+
+Create release archives under `release/`:
+
+```sh
+./scripts/package.sh mac 0.1.0
+./scripts/package.sh win 0.1.0
+./scripts/package.sh all 0.1.0
+```
+
+macOS packages are `.tar.gz` files for `darwin/arm64` and `darwin/amd64` by
+default. Windows packages are `.zip` files for `windows/amd64` by default. Use
+`RELEASE_ARCHES=amd64` to limit architectures for a single run.
+
 Use a terminal at least `100x32`; smaller terminals show a resize message.
 
 ### Solo Mode

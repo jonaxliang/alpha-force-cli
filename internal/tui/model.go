@@ -34,6 +34,12 @@ var (
 			BorderForeground(lipgloss.Color("#38BDF8")).
 			Background(lipgloss.Color("#111827")).
 			Padding(2, 4)
+	pagePanelStyle = lipgloss.NewStyle().
+			Width(78).
+			Border(lipgloss.RoundedBorder()).
+			BorderForeground(lipgloss.Color("#22D3EE")).
+			Background(lipgloss.Color("#0F172A")).
+			Padding(2, 4)
 	menuSectionStyle = lipgloss.NewStyle().
 				Foreground(lipgloss.Color("#FACC15")).
 				Bold(true)
@@ -53,12 +59,31 @@ var (
 				Foreground(lipgloss.Color("#FDBA74"))
 	menuHelpStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#94A3B8"))
+	hudTitleStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#E0F2FE")).
+			Background(lipgloss.Color("#0369A1")).
+			Bold(true).
+			Padding(0, 1)
+	hudLabelStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#67E8F9")).
+			Bold(true)
+	hudGoodStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#86EFAC"))
+	hudWarnStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#FDE68A")).
+			Bold(true)
+	hudBadStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#FCA5A5")).
+			Bold(true)
+	hudMutedStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#94A3B8"))
 )
 
 type screen int
 
 const (
 	screenMenu screen = iota
+	screenFirstRunNickname
 	screenSettings
 	screenEditNickname
 	screenEditPort
@@ -79,9 +104,10 @@ type saveSettingsMsg struct {
 }
 
 type hostStartedMsg struct {
-	host  *lan.Host
-	state lan.LobbyState
-	err   error
+	host    *lan.Host
+	state   lan.LobbyState
+	lanIPv4 string
+	err     error
 }
 
 type clientJoinedMsg struct {
@@ -113,6 +139,7 @@ type Model struct {
 	lobby           lan.LobbyState
 	lobbyRole       string
 	lobbyGeneration int
+	hostLANIPv4     string
 	joinHost        string
 	onlineSnapshot  *game.OnlineSnapshot
 	onlineLocalID   string
@@ -125,12 +152,21 @@ func NewModel(settings config.Settings, warnings []string) Model {
 	input := textinput.New()
 	input.Prompt = "> "
 	input.CharLimit = 32
+	screen := screenMenu
+	status := "选择模式，或打开本地设置。"
+	if !settings.SetupComplete {
+		input.SetValue(settings.Nickname)
+		input.CursorEnd()
+		input.Focus()
+		screen = screenFirstRunNickname
+		status = "首次启动，请先设置本机玩家昵称。"
+	}
 
 	return Model{
 		settings: settings,
 		warnings: warnings,
-		screen:   screenMenu,
-		status:   "选择模式，或打开本地设置。",
+		screen:   screen,
+		status:   status,
 		input:    input,
 	}
 }
@@ -150,10 +186,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case saveSettingsMsg:
 		if msg.err != nil {
-			m.status = "Could not save settings: " + msg.err.Error()
+			m.status = "本地设置保存失败：" + msg.err.Error() + "。请检查配置目录权限后重试。"
 			return m, nil
 		}
-		m.status = "Settings saved. They will be loaded next time Alpha Force starts."
+		m.status = "本地设置已保存，下次启动会自动加载。"
 		return m, nil
 	case hostStartedMsg:
 		if msg.err != nil {
@@ -164,9 +200,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.client = nil
 		m.lobbyRole = lobbyRoleHost
 		m.lobbyGeneration++
+		m.hostLANIPv4 = msg.lanIPv4
+		if m.hostLANIPv4 == "" {
+			m.hostLANIPv4 = localLANIPv4()
+		}
 		m.lobby = msg.state
 		m.screen = screenLobby
-		m.status = fmt.Sprintf("Room created on port %d. Share your LAN IP and port with other players.", msg.host.Port())
+		if m.hostLANIPv4 != "" {
+			m.status = fmt.Sprintf("房间已创建：%s:%d。把这个局域网 IPv4 和端口发给其他玩家。", m.hostLANIPv4, msg.host.Port())
+		} else {
+			m.status = fmt.Sprintf("房间已创建，端口 %d。未找到局域网 IPv4，请检查网络连接或用系统网络设置查看本机 IP。", msg.host.Port())
+		}
 		return m, pollLobbyEvents(msg.host.Events(), msg.host.Done(), m.lobbyGeneration)
 	case clientJoinedMsg:
 		if msg.err != nil {
@@ -246,7 +290,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.updateMenu(msg)
 		case screenSettings:
 			return m.updateSettings(msg)
-		case screenEditNickname, screenEditPort, screenJoinHost, screenJoinPort:
+		case screenFirstRunNickname, screenEditNickname, screenEditPort, screenJoinHost, screenJoinPort:
 			return m.updateEditor(msg)
 		case screenSolo:
 			return m.updateSolo(msg)
@@ -299,6 +343,27 @@ func (m Model) View() string {
 	if m.screen == screenMenu {
 		return m.menuView()
 	}
+	if m.screen == screenFirstRunNickname {
+		return m.panelView(m.editorView("首次设置", "玩家昵称", "输入 1-32 个字符的玩家昵称；之后可在本地设置中修改。"))
+	}
+	if m.screen == screenSettings {
+		return m.panelView(m.settingsView())
+	}
+	if m.screen == screenEditNickname {
+		return m.panelView(m.editorView("本地设置", "当前昵称", "输入 1-32 个字符的玩家昵称。"))
+	}
+	if m.screen == screenEditPort {
+		return m.panelView(m.editorView("本地设置", "默认端口", "输入 1-65535 之间的 LAN 房间端口。"))
+	}
+	if m.screen == screenJoinHost {
+		return m.panelView(m.editorView("加入房间", "Host IP", "输入 Host Player 的局域网 IP，例如 192.168.1.20。"))
+	}
+	if m.screen == screenJoinPort {
+		return m.panelView(m.editorView("加入房间", "Host Port", "确认 Host Player 开放的 LAN 房间端口。"))
+	}
+	if m.screen == screenLobby {
+		return m.panelView(m.lobbyView())
+	}
 
 	var b strings.Builder
 	b.WriteString("Alpha Force\n")
@@ -314,20 +379,8 @@ func (m Model) View() string {
 	}
 
 	switch m.screen {
-	case screenSettings:
-		b.WriteString(m.settingsView())
-	case screenEditNickname:
-		b.WriteString(m.editorView("Nickname", "Enter your local player nickname."))
-	case screenEditPort:
-		b.WriteString(m.editorView("Default Port", "Enter the default LAN room port."))
 	case screenSolo:
 		b.WriteString(m.soloView())
-	case screenJoinHost:
-		b.WriteString(m.editorView("Host IP", "Enter the Host Player LAN IP address."))
-	case screenJoinPort:
-		b.WriteString(m.editorView("Host Port", "Enter the Host Player LAN room port."))
-	case screenLobby:
-		b.WriteString(m.lobbyView())
 	case screenOnline:
 		b.WriteString(m.onlineView())
 	}
@@ -349,6 +402,48 @@ func (m Model) View() string {
 		return centerBlock(view, m.width)
 	}
 	return view
+}
+
+func (m Model) panelView(body string) string {
+	var b strings.Builder
+	b.WriteString(menuTitleStyle.Render("ALPHA FORCE"))
+	b.WriteByte('\n')
+	b.WriteString(menuSubtitleStyle.Render("战术终端 / LAN PvPvE"))
+	b.WriteString("\n\n")
+	if len(m.warnings) > 0 {
+		for _, warning := range m.warnings {
+			b.WriteString(menuWarningStyle.Render("! " + warning))
+			b.WriteByte('\n')
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString(body)
+	b.WriteString("\n\n")
+	b.WriteString(menuStatusStyle.Render(m.status))
+	b.WriteString("\n\n")
+	b.WriteString(menuHelpStyle.Render(m.panelHelp()))
+
+	panel := pagePanelStyle.Render(b.String())
+	if m.width <= 0 || m.height <= 0 {
+		return panel
+	}
+	return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, panel)
+}
+
+func (m Model) panelHelp() string {
+	switch m.screen {
+	case screenLobby:
+		if m.lobbyRole == lobbyRoleHost {
+			return "Enter/S 开始对局    Esc 关闭房间    Ctrl+C 退出"
+		}
+		return "等待 Host Player 开始    Esc 返回主菜单    Ctrl+C 退出"
+	case screenFirstRunNickname:
+		return "Enter 保存并进入主菜单    Ctrl+C 退出"
+	case screenEditNickname, screenEditPort, screenJoinHost, screenJoinPort:
+		return "Enter 确认    Esc 取消"
+	default:
+		return "↑/↓ 或 j/k 选择    Enter 确认    Esc 返回    Q 退出"
+	}
 }
 
 func centerBlock(view string, width int) string {
@@ -434,6 +529,17 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "Save Settings":
 			m.status = "Saving settings..."
 			return m, saveSettings(m.settings)
+		case "Reset Settings":
+			disableMouse := m.settings.MouseInput
+			m.settings = config.DefaultSettings()
+			m.settings.SetupComplete = false
+			m.settingsCursor = 0
+			m.startEditor(screenFirstRunNickname, m.settings.Nickname, 32)
+			m.status = "配置已重置，请重新确认本机玩家昵称。"
+			if disableMouse {
+				return m, tea.Batch(tea.DisableMouse, saveSettings(m.settings))
+			}
+			return m, saveSettings(m.settings)
 		case "Back":
 			m.screen = screenMenu
 			m.status = "Back at main menu."
@@ -447,6 +553,10 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+c":
 		return m, tea.Quit
 	case "esc":
+		if m.screen == screenFirstRunNickname {
+			m.status = "首次启动需要确认本机玩家昵称；也可以按 Ctrl+C 退出。"
+			return m, nil
+		}
 		m.input.Blur()
 		if m.screen == screenJoinHost || m.screen == screenJoinPort {
 			m.screen = screenMenu
@@ -458,6 +568,17 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		value := strings.TrimSpace(m.input.Value())
 		switch m.screen {
+		case screenFirstRunNickname:
+			if value == "" {
+				m.status = "昵称不能为空，请输入 1-32 个字符。"
+				return m, nil
+			}
+			m.settings.Nickname = value
+			m.settings.SetupComplete = true
+			m.input.Blur()
+			m.screen = screenMenu
+			m.status = "昵称已保存。现在可以选择 Solo Mode 或 Online Room Mode。"
+			return m, saveSettings(m.settings)
 		case screenEditNickname:
 			if value == "" {
 				m.status = "Nickname cannot be empty."
@@ -569,29 +690,39 @@ func (m Model) menuView() string {
 
 func (m Model) settingsView() string {
 	rows := []string{
-		"Nickname: " + m.settings.Nickname,
-		fmt.Sprintf("Default Port: %d", m.settings.DefaultPort),
-		"Mouse Input: " + onOff(m.settings.MouseInput),
-		"Save Settings",
-		"Back",
+		"当前昵称: " + m.settings.Nickname,
+		fmt.Sprintf("默认端口: %d", m.settings.DefaultPort),
+		"鼠标输入: " + onOffCN(m.settings.MouseInput),
+		"保存设置",
+		"重置配置",
+		"返回",
 	}
 
 	var b strings.Builder
-	b.WriteString("Local Settings\n\n")
+	b.WriteString(menuSectionStyle.Render("本地设置"))
+	b.WriteString("\n")
+	b.WriteString(menuHelpStyle.Render("调整本机玩家资料和 LAN 默认参数。"))
+	b.WriteString("\n\n")
 	for i, item := range rows {
-		b.WriteString(cursorPrefix(i == m.settingsCursor))
-		b.WriteString(item)
+		row := cursorPrefix(i == m.settingsCursor) + item
+		if i == m.settingsCursor {
+			b.WriteString(menuActiveItemStyle.Render(row))
+		} else {
+			b.WriteString(menuItemStyle.Render(row))
+		}
 		b.WriteByte('\n')
 	}
-	return b.String()
+	return strings.TrimRight(b.String(), "\n")
 }
 
-func (m Model) editorView(title, help string) string {
+func (m Model) editorView(section, field, help string) string {
 	var b strings.Builder
-	b.WriteString(title)
+	b.WriteString(menuSectionStyle.Render(section))
+	b.WriteString("\n")
+	b.WriteString(menuHelpStyle.Render(help))
 	b.WriteString("\n\n")
-	b.WriteString(help)
-	b.WriteString("\n\n")
+	b.WriteString(menuMetaStyle.Render(field))
+	b.WriteByte('\n')
 	b.WriteString(m.input.View())
 	return b.String()
 }
@@ -615,7 +746,7 @@ func menuItems() []string {
 }
 
 func settingsItems() []string {
-	return []string{"Nickname", "Default Port", "Mouse Input", "Save Settings", "Back"}
+	return []string{"Nickname", "Default Port", "Mouse Input", "Save Settings", "Reset Settings", "Back"}
 }
 
 func cursorPrefix(active bool) string {
@@ -651,8 +782,8 @@ func onOffCN(value bool) string {
 }
 
 func localDamageAlert(localName string, health int, events []string) string {
-	if damage, ok := damageFromEvents(localName, events); ok {
-		return fmt.Sprintf("!!! 受到攻击！-%d HP !!!", damage)
+	if hits, damage := damageSummaryFromEvents(localName, events); hits > 0 {
+		return fmt.Sprintf("受到攻击：%d 次 / -%d HP", hits, damage)
 	}
 	if health < game.StartingHealth {
 		return fmt.Sprintf("当前受伤：已损失 %d HP", game.StartingHealth-health)
@@ -660,11 +791,13 @@ func localDamageAlert(localName string, health int, events []string) string {
 	return ""
 }
 
-func damageFromEvents(localName string, events []string) (int, bool) {
+func damageSummaryFromEvents(localName string, events []string) (int, int) {
 	if localName == "" {
-		return 0, false
+		return 0, 0
 	}
 	needle := " hit " + localName + " for "
+	hits := 0
+	total := 0
 	for _, event := range events {
 		index := strings.Index(event, needle)
 		if index < 0 {
@@ -674,10 +807,11 @@ func damageFromEvents(localName string, events []string) (int, bool) {
 		amount = strings.TrimRight(amount, ".")
 		damage, err := strconv.Atoi(amount)
 		if err == nil && damage > 0 {
-			return damage, true
+			hits++
+			total += damage
 		}
 	}
-	return 0, false
+	return hits, total
 }
 
 func soloOutcomeBanner(outcome game.Outcome) string {
@@ -704,6 +838,22 @@ func onlineOutcomeBanner(snapshot game.OnlineSnapshot, localID string) string {
 		return fmt.Sprintf("!!! 对局结束：%s | Winner: %s !!!", result, snapshot.WinnerName)
 	}
 	return "!!! 对局结束：" + result + " !!!"
+}
+
+func styleEvent(event string) string {
+	lower := strings.ToLower(event)
+	switch {
+	case strings.Contains(lower, "failed") || strings.Contains(lower, "eliminated") || strings.Contains(lower, "disconnected"):
+		return hudBadStyle.Render(event)
+	case strings.Contains(lower, "hit "):
+		return hudWarnStyle.Render(event)
+	case strings.Contains(lower, "complete") || strings.Contains(lower, "wins"):
+		return hudGoodStyle.Render(event)
+	case strings.Contains(lower, "blocked"):
+		return hudMutedStyle.Render(event)
+	default:
+		return event
+	}
 }
 
 func saveSettings(settings config.Settings) tea.Cmd {

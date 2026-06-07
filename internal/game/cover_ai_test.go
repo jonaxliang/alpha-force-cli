@@ -39,6 +39,7 @@ func TestComputerOpponentFireIsNotBlockedByMovementThrottle(t *testing.T) {
 	), "Ace", 2)
 	match.opponents[1].Alive = false
 	match.opponents[0].CooldownRemaining = 0
+	match.opponents[0].fireElapsed = computerOpponentFireInterval
 
 	match.Tick(100 * time.Millisecond)
 

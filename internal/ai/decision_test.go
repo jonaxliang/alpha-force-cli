@@ -104,6 +104,29 @@ func TestDecideMovesToUsefulCoverBeforeReloadingWhenEmptyAndExposed(t *testing.T
 	}
 }
 
+func TestDecideStillUsesCrowdedCoverStepWhenNoBetterRouteExists(t *testing.T) {
+	world := testWorld([]string{
+		"#######",
+		"#..+..#",
+		"#.....#",
+		"#######",
+	}, ai.Position{X: 5, Y: 2})
+	world.Self.AmmoCurrent = 0
+	world.Hostiles = []ai.Combatant{{ID: "player", Position: ai.Position{X: 1, Y: 1}, Alive: true}}
+	world.Occupied = map[ai.Position]string{
+		{X: 5, Y: 1}: "cpu-ally",
+	}
+
+	decision := ai.Decide(world)
+
+	if decision.Action != ai.ActionMoveTowardCover {
+		t.Fatalf("action = %v, want move toward cover despite crowded only route; decision: %+v", decision.Action, decision)
+	}
+	if decision.MoveTo != (ai.Position{X: 4, Y: 1}) {
+		t.Fatalf("move = %+v, want only useful cover step", decision.MoveTo)
+	}
+}
+
 func TestDecideRepositionsWhenNoClearShotAndNoUsefulCover(t *testing.T) {
 	world := testWorld([]string{
 		"#######",
@@ -120,6 +143,29 @@ func TestDecideRepositionsWhenNoClearShotAndNoUsefulCover(t *testing.T) {
 	}
 	if decision.MoveTo == world.Self.Position {
 		t.Fatalf("reposition move should leave current tile")
+	}
+}
+
+func TestDecideRepositionAvoidsCrowdingFriendlyOccupiedTiles(t *testing.T) {
+	world := testWorld([]string{
+		"#########",
+		"#.......#",
+		"#...#...#",
+		"#.......#",
+		"#########",
+	}, ai.Position{X: 6, Y: 2})
+	world.Hostiles = []ai.Combatant{{ID: "player", Position: ai.Position{X: 1, Y: 2}, Alive: true}}
+	world.Occupied = map[ai.Position]string{
+		{X: 5, Y: 1}: "cpu-ally",
+	}
+
+	decision := ai.Decide(world)
+
+	if decision.Action != ai.ActionReposition {
+		t.Fatalf("action = %v, want reposition; decision: %+v", decision.Action, decision)
+	}
+	if adjacentForTest(decision.MoveTo, ai.Position{X: 5, Y: 1}) {
+		t.Fatalf("move = %+v crowds friendly AI at x=5 y=1; decision: %+v", decision.MoveTo, decision)
 	}
 }
 
@@ -153,4 +199,16 @@ func testWorld(rows []string, self ai.Position) ai.World {
 		},
 		SearchRadius: 4,
 	}
+}
+
+func adjacentForTest(a, b ai.Position) bool {
+	dx := a.X - b.X
+	if dx < 0 {
+		dx = -dx
+	}
+	dy := a.Y - b.Y
+	if dy < 0 {
+		dy = -dy
+	}
+	return a != b && dx <= 1 && dy <= 1
 }

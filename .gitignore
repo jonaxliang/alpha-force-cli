@@ -1,4 +1,5 @@
 bin/
+release/
 alpha-force
 *.test
 coverage.out

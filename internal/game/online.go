@@ -229,6 +229,7 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		for i := range m.computers {
 			advanceWeaponTimers(&m.computers[i], delta)
 			advanceComputerMovementTimer(&m.computers[i], delta)
+			advanceComputerFireTimer(&m.computers[i], delta)
 		}
 	}
 	for i := range m.players {
@@ -356,7 +357,7 @@ func (m *OnlineMatch) ensureComputerOpponents(occupied map[Position]bool) {
 		number := strconv.Itoa(index + 1)
 		m.computers = append(m.computers, Combatant{
 			ID:                "cpu-" + number,
-			Nickname:          visibleName("CPU-" + number),
+			Nickname:          visibleName("AI-" + number),
 			Position:          spawn,
 			Aim:               DirectionSouth,
 			Health:            StartingHealth,
@@ -449,13 +450,13 @@ func (m *OnlineMatch) fireOnlineCombatant(shooter *Combatant) ShotResult {
 	result.Position = trace.Position
 	result.TargetID = trace.TargetID
 	result.Tracer = append([]Position(nil), trace.Cells...)
-	m.addOnlineTracer(trace.Cells)
 
 	if trace.Impact == ShotImpactCombatant {
 		target := m.onlineCombatantByID(trace.TargetID)
 		if target != nil && target.Alive {
 			result.Damage = BasicRifleDamage
 			result.Eliminated = applyDamage(target, BasicRifleDamage)
+			trace.Eliminated = result.Eliminated
 			m.addEvent(fmt.Sprintf("%s hit %s for %d.", shooter.Nickname, target.Nickname, BasicRifleDamage))
 			if result.Eliminated {
 				shooter.Eliminations++
@@ -468,6 +469,7 @@ func (m *OnlineMatch) fireOnlineCombatant(shooter *Combatant) ShotResult {
 		m.addEvent(fmt.Sprintf("%s fired and missed.", shooter.Nickname))
 	}
 
+	m.addOnlineTracer(trace)
 	m.updateOnlineOutcome()
 	return result
 }
@@ -544,8 +546,14 @@ func (m *OnlineMatch) runOnlineComputerOpponents() {
 func (m *OnlineMatch) applyOnlineComputerDecision(computer *Combatant, decision ai.Decision) {
 	switch decision.Action {
 	case ai.ActionFire:
+		if !computerFireReady(computer) {
+			return
+		}
 		computer.Aim = directionFromAI(decision.Aim)
-		m.fireOnlineCombatant(computer)
+		result := m.fireOnlineCombatant(computer)
+		if result.Fired {
+			consumeComputerFire(computer)
+		}
 	case ai.ActionReload:
 		if startReload(computer) {
 			m.addEvent(fmt.Sprintf("%s started reloading.", computer.Nickname))
@@ -612,13 +620,16 @@ func (m *OnlineMatch) onlineAIWorldFor(computer *Combatant) ai.World {
 	}
 }
 
-func (m *OnlineMatch) addOnlineTracer(cells []Position) {
-	if len(cells) == 0 {
+func (m *OnlineMatch) addOnlineTracer(trace shotTrace) {
+	if len(trace.Cells) == 0 {
 		return
 	}
 	m.tracers = append(m.tracers, Tracer{
-		Cells:     append([]Position(nil), cells...),
-		Remaining: TracerLifetime,
+		Cells:          append([]Position(nil), trace.Cells...),
+		Impact:         trace.Impact,
+		ImpactPosition: trace.Position,
+		Eliminated:     trace.Eliminated,
+		Remaining:      TracerLifetime,
 	})
 }
 
@@ -719,8 +730,11 @@ func cloneTracers(tracers []Tracer) []Tracer {
 	cloned := make([]Tracer, len(tracers))
 	for i, tracer := range tracers {
 		cloned[i] = Tracer{
-			Cells:     append([]Position(nil), tracer.Cells...),
-			Remaining: tracer.Remaining,
+			Cells:          append([]Position(nil), tracer.Cells...),
+			Impact:         tracer.Impact,
+			ImpactPosition: tracer.ImpactPosition,
+			Eliminated:     tracer.Eliminated,
+			Remaining:      tracer.Remaining,
 		}
 	}
 	return cloned

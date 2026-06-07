@@ -109,8 +109,10 @@ func cloneSnapshot(snapshot *game.OnlineSnapshot) *game.OnlineSnapshot {
 	cloned.Tracers = make([]game.Tracer, len(snapshot.Tracers))
 	for i, tracer := range snapshot.Tracers {
 		cloned.Tracers[i] = game.Tracer{
-			Cells:     append([]game.Position(nil), tracer.Cells...),
-			Remaining: tracer.Remaining,
+			Cells:          append([]game.Position(nil), tracer.Cells...),
+			Impact:         tracer.Impact,
+			ImpactPosition: tracer.ImpactPosition,
+			Remaining:      tracer.Remaining,
 		}
 	}
 	cloned.Events = append([]string(nil), snapshot.Events...)

@@ -42,15 +42,19 @@ func TestLoadUsesDefaultsWhenSettingsFileDoesNotExist(t *testing.T) {
 	if settings.MouseInput {
 		t.Fatal("mouse input should default to false")
 	}
+	if settings.SetupComplete {
+		t.Fatal("missing settings file should require first-run setup")
+	}
 }
 
 func TestSaveAndLoadRoundTripSettings(t *testing.T) {
 	withUserConfigDir(t)
 
 	want := Settings{
-		Nickname:    "Nova",
-		DefaultPort: 8888,
-		MouseInput:  true,
+		Nickname:      "Nova",
+		DefaultPort:   8888,
+		MouseInput:    true,
+		SetupComplete: true,
 	}
 
 	if err := Save(want); err != nil {
@@ -95,5 +99,26 @@ func TestLoadFallsBackToDefaultsForCorruptSettingsFile(t *testing.T) {
 	}
 	if got.MouseInput {
 		t.Fatal("fallback mouse input should default to false")
+	}
+}
+
+func TestLoadTreatsExistingSettingsWithoutSetupFlagAsComplete(t *testing.T) {
+	withUserConfigDir(t)
+
+	path := expectedSettingsPath(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("creating config dir: %v", err)
+	}
+	data := []byte(`{"nickname":"Legacy","default_port":7778,"mouse_input":true}`)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("writing legacy settings file: %v", err)
+	}
+
+	got, err := Load()
+	if err != nil {
+		t.Fatalf("Load returned error for legacy settings: %v", err)
+	}
+	if !got.SetupComplete {
+		t.Fatalf("legacy settings should be treated as setup complete: %+v", got)
 	}
 }

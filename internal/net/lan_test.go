@@ -78,7 +78,7 @@ func TestProtocolRoundTripInputAndSnapshot(t *testing.T) {
 			}},
 			Computers: []game.OnlineComputerSnapshot{{
 				ID:          "cpu-1",
-				Nickname:    "CPU-1",
+				Nickname:    "AI-1",
 				Position:    game.Position{X: 6, Y: 3},
 				Aim:         game.DirectionWest,
 				Alive:       true,
@@ -86,8 +86,12 @@ func TestProtocolRoundTripInputAndSnapshot(t *testing.T) {
 				AmmoCurrent: game.BasicRifleMagazineSize,
 				AmmoMax:     game.BasicRifleMagazineSize,
 			}},
-			Tracers: []game.Tracer{{Cells: []game.Position{{X: 5, Y: 3}}}},
-			Events:  []string{"Guest hit CPU-1 for 25."},
+			Tracers: []game.Tracer{{
+				Cells:          []game.Position{{X: 5, Y: 3}},
+				Impact:         game.ShotImpactCombatant,
+				ImpactPosition: game.Position{X: 6, Y: 3},
+			}},
+			Events:  []string{"Guest hit AI-1 for 25."},
 			Outcome: game.OutcomeActive,
 		},
 	}
@@ -113,6 +117,9 @@ func TestProtocolRoundTripInputAndSnapshot(t *testing.T) {
 	}
 	if len(decodedSnapshot.Snapshot.Tracers) != 1 || len(decodedSnapshot.Snapshot.Events) != 1 {
 		t.Fatalf("snapshot tracers/events did not round trip: %+v", decodedSnapshot.Snapshot)
+	}
+	if decodedSnapshot.Snapshot.Tracers[0].Impact != game.ShotImpactCombatant || decodedSnapshot.Snapshot.Tracers[0].ImpactPosition != (game.Position{X: 6, Y: 3}) {
+		t.Fatalf("snapshot tracer impact did not round trip: %+v", decodedSnapshot.Snapshot.Tracers[0])
 	}
 }
 

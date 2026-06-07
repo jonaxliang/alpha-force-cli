@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	stdnet "net"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -37,29 +38,43 @@ func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) lobbyView() string {
 	var b strings.Builder
-	b.WriteString("Lobby\n\n")
+	title := "加入房间 / Lobby"
+	if m.lobbyRole == lobbyRoleHost {
+		title = "创建房间 / Lobby"
+	}
+	b.WriteString(menuSectionStyle.Render(title))
+	b.WriteString("\n")
 
 	if m.lobbyRole == lobbyRoleHost {
-		b.WriteString("Role: Host Player\n")
-		if m.host != nil {
-			b.WriteString(fmt.Sprintf("Port: %d\n", m.host.Port()))
+		b.WriteString(menuMetaStyle.Render("身份：Host Player"))
+		b.WriteByte('\n')
+		if m.hostLANIPv4 != "" {
+			b.WriteString(fmt.Sprintf("局域网 IPv4：%s\n", m.hostLANIPv4))
+		} else {
+			b.WriteString("局域网 IPv4：未找到（请检查网络连接）\n")
 		}
-		b.WriteString("Start: Enter or S\n")
+		if m.host != nil {
+			b.WriteString(fmt.Sprintf("端口：%d\n", m.host.Port()))
+		}
+		b.WriteString("开始：Enter 或 S\n")
 	} else {
-		b.WriteString("Role: Joining Player\n")
-		b.WriteString("Start: Only the Host Player can start\n")
+		b.WriteString(menuMetaStyle.Render("身份：Joining Player"))
+		b.WriteByte('\n')
+		b.WriteString("开始：仅 Host Player 可开始\n")
 	}
 
 	if m.lobby.Started {
-		b.WriteString("State: Started\n")
+		b.WriteString("状态：已开始\n")
 	} else {
-		b.WriteString("State: Waiting in Lobby\n")
+		b.WriteString("状态：Lobby 等待中\n")
 	}
 
-	b.WriteString("\nPlayers\n")
-	b.WriteString("-------\n")
+	b.WriteString("\n")
+	b.WriteString(hudLabelStyle.Render("Players"))
+	b.WriteByte('\n')
 	if len(m.lobby.Players) == 0 {
-		b.WriteString("Waiting for lobby snapshot...\n")
+		b.WriteString(menuHelpStyle.Render("正在等待 Lobby snapshot..."))
+		b.WriteByte('\n')
 		return b.String()
 	}
 	for _, player := range m.lobby.Players {
@@ -67,8 +82,7 @@ func (m Model) lobbyView() string {
 		if player.Host {
 			name += " (Host)"
 		}
-		b.WriteString("- ")
-		b.WriteString(name)
+		b.WriteString(menuItemStyle.Render("• " + name))
 		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
@@ -81,7 +95,8 @@ func startHostCmd(port int, nickname string) tea.Cmd {
 			return hostStartedMsg{err: err}
 		}
 		return hostStartedMsg{
-			host: host,
+			host:    host,
+			lanIPv4: localLANIPv4(),
 			state: lan.LobbyState{
 				Players: host.Players(),
 				SelfID:  "host",
@@ -138,6 +153,38 @@ func (m *Model) closeOnline() {
 	m.lobby = lan.LobbyState{}
 	m.lobbyRole = ""
 	m.lobbyGeneration++
+	m.hostLANIPv4 = ""
 	m.onlineSnapshot = nil
 	m.onlineLocalID = ""
+}
+
+func localLANIPv4() string {
+	ifaces, err := stdnet.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range ifaces {
+		if iface.Flags&stdnet.FlagUp == 0 || iface.Flags&stdnet.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip stdnet.IP
+			switch addr := addr.(type) {
+			case *stdnet.IPNet:
+				ip = addr.IP
+			case *stdnet.IPAddr:
+				ip = addr.IP
+			}
+			ip = ip.To4()
+			if ip == nil {
+				continue
+			}
+			return ip.String()
+		}
+	}
+	return ""
 }

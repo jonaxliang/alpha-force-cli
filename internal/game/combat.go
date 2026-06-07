@@ -37,8 +37,11 @@ type ShotResult struct {
 }
 
 type Tracer struct {
-	Cells     []Position
-	Remaining time.Duration
+	Cells          []Position
+	Impact         ShotImpact
+	ImpactPosition Position
+	Eliminated     bool
+	Remaining      time.Duration
 }
 
 func (m *Match) FireLocal() ShotResult {
@@ -70,6 +73,7 @@ func (m *Match) Tick(delta time.Duration) {
 	for i := range m.opponents {
 		advanceWeaponTimers(&m.opponents[i], delta)
 		advanceComputerMovementTimer(&m.opponents[i], delta)
+		advanceComputerFireTimer(&m.opponents[i], delta)
 	}
 
 	m.runComputerOpponents()
@@ -84,8 +88,11 @@ func (m *Match) Tracers() []Tracer {
 	tracers := make([]Tracer, len(m.tracers))
 	for i, tracer := range m.tracers {
 		tracers[i] = Tracer{
-			Cells:     append([]Position(nil), tracer.Cells...),
-			Remaining: tracer.Remaining,
+			Cells:          append([]Position(nil), tracer.Cells...),
+			Impact:         tracer.Impact,
+			ImpactPosition: tracer.ImpactPosition,
+			Eliminated:     tracer.Eliminated,
+			Remaining:      tracer.Remaining,
 		}
 	}
 	return tracers
@@ -133,13 +140,13 @@ func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
 	result.Position = trace.Position
 	result.TargetID = trace.TargetID
 	result.Tracer = append([]Position(nil), trace.Cells...)
-	m.addTracer(trace.Cells)
 
 	if trace.Impact == ShotImpactCombatant {
 		target := m.combatantByID(trace.TargetID)
 		if target != nil && target.Alive {
 			result.Damage = BasicRifleDamage
 			result.Eliminated = applyDamage(target, BasicRifleDamage)
+			trace.Eliminated = result.Eliminated
 			m.addEvent(fmt.Sprintf("%s hit %s for %d.", shooter.Nickname, target.Nickname, BasicRifleDamage))
 			if result.Eliminated {
 				shooter.Eliminations++
@@ -152,6 +159,7 @@ func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
 		m.addEvent(fmt.Sprintf("%s fired and missed.", shooter.Nickname))
 	}
 
+	m.addTracer(trace)
 	m.updateOutcome()
 	return result
 }
@@ -174,8 +182,14 @@ func (m *Match) runComputerOpponents() {
 func (m *Match) applyComputerDecision(opponent *Combatant, decision ai.Decision) {
 	switch decision.Action {
 	case ai.ActionFire:
+		if !computerFireReady(opponent) {
+			return
+		}
 		opponent.Aim = directionFromAI(decision.Aim)
-		m.fireCombatant(opponent)
+		result := m.fireCombatant(opponent)
+		if result.Fired {
+			consumeComputerFire(opponent)
+		}
 	case ai.ActionReload:
 		startReload(opponent)
 	case ai.ActionMoveTowardCover, ai.ActionReposition:
@@ -206,6 +220,21 @@ func consumeComputerMovement(combatant *Combatant) bool {
 	}
 	combatant.movementElapsed -= computerOpponentMoveInterval
 	return true
+}
+
+func advanceComputerFireTimer(combatant *Combatant, delta time.Duration) {
+	combatant.fireElapsed += delta
+	if combatant.fireElapsed > computerOpponentFireInterval {
+		combatant.fireElapsed = computerOpponentFireInterval
+	}
+}
+
+func computerFireReady(combatant *Combatant) bool {
+	return combatant.fireElapsed >= computerOpponentFireInterval
+}
+
+func consumeComputerFire(combatant *Combatant) {
+	combatant.fireElapsed = 0
 }
 
 func (m *Match) aiWorldFor(opponent *Combatant) ai.World {
@@ -321,10 +350,11 @@ func (m *Match) moveOpponentTowardLocal(opponent *Combatant) {
 }
 
 type shotTrace struct {
-	Impact   ShotImpact
-	Position Position
-	TargetID string
-	Cells    []Position
+	Impact     ShotImpact
+	Position   Position
+	TargetID   string
+	Cells      []Position
+	Eliminated bool
 }
 
 func (m *Match) traceShot(shooterID string, start Position, direction Direction) shotTrace {
@@ -384,13 +414,16 @@ func (m *Match) isOccupied(position Position) bool {
 	return m.aliveCombatantAt(position, "") != nil
 }
 
-func (m *Match) addTracer(cells []Position) {
-	if len(cells) == 0 {
+func (m *Match) addTracer(trace shotTrace) {
+	if len(trace.Cells) == 0 {
 		return
 	}
 	m.tracers = append(m.tracers, Tracer{
-		Cells:     append([]Position(nil), cells...),
-		Remaining: TracerLifetime,
+		Cells:          append([]Position(nil), trace.Cells...),
+		Impact:         trace.Impact,
+		ImpactPosition: trace.Position,
+		Eliminated:     trace.Eliminated,
+		Remaining:      TracerLifetime,
 	})
 }
 

@@ -160,61 +160,34 @@ func (m Model) renderStatusPanel() []string {
 	events := m.match.Events()
 	totalOpponents := len(m.match.ComputerOpponents())
 
-	lines := []string{
-		"战况 HUD",
-		"--------",
-	}
+	lines := []string{hudTitleStyle.Render("战况 HUD")}
 	if banner := soloOutcomeBanner(m.match.Outcome()); banner != "" {
-		lines = append(lines, banner)
+		lines = append(lines, hudBadStyle.Render(banner))
 	}
 	lines = append(lines,
-		"本地 Player: "+local.Nickname,
-		fmt.Sprintf("生命值: %d/%d", local.Health, game.StartingHealth),
+		hudLabelStyle.Render("本地 Player: ")+local.Nickname,
+		fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 	)
 	if alert := localDamageAlert(local.Nickname, local.Health, events); alert != "" {
-		lines = append(lines, alert)
+		lines = append(lines, hudBadStyle.Render(alert))
 	}
 	lines = append(lines,
-		fmt.Sprintf("弹药: %d/%d", local.AmmoCurrent, local.AmmoMax),
-		reloadLine(local),
-		"瞄准: "+local.Aim.String(),
-		fmt.Sprintf("淘汰数: %d", local.Eliminations),
-		"对局结果: "+m.match.Outcome().String(),
-		fmt.Sprintf("Computer Opponents: %d/%d", m.match.AliveOpponentCount(), totalOpponents),
-		"Connection: Solo",
+		fmt.Sprintf("%s  瞄准: %s  淘汰数: %d", reloadLine(local), local.Aim.String(), local.Eliminations),
+		fmt.Sprintf("对局结果: %s  Computer Opponents: %d/%d", m.match.Outcome().String(), m.match.AliveOpponentCount(), totalOpponents),
+		hudMutedStyle.Render("图例: ▲ 本地 Player | ▵ Computer Opponent"),
+		hudMutedStyle.Render("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"),
 		"",
-		"图例",
-		"----",
-		"▲ 本地 Player",
-		"▵ Computer Opponent",
-		"█ Wall",
-		"▰ Half Cover",
-		"× 射击轨迹",
-		"× 已淘汰",
-		"",
-		"事件日志",
-		"--------",
+		hudLabelStyle.Render("事件日志"),
 	)
 
-	for i := 0; i < 5; i++ {
+	for i := 0; i < 8; i++ {
 		line := "  "
 		if i < len(events) {
-			line += events[i]
+			line += styleEvent(events[i])
 		}
 		lines = append(lines, line)
 	}
 
-	lines = append(lines,
-		"",
-		"控制",
-		"----",
-		"WASD move",
-		"Q/E adjust aim",
-		"Space/F fire",
-		"R reload",
-		"Mouse aim: "+onOff(m.settings.MouseInput),
-		"Esc menu, ctrl+c quit",
-	)
 	return lines
 }
 
@@ -232,27 +205,38 @@ func fireStatus(result game.ShotResult) string {
 	if !result.Fired {
 		switch result.Reason {
 		case "cooldown":
-			return "Basic Rifle cooling down."
+			return "Basic Rifle 冷却中，稍后再射击。"
 		case "reloading":
-			return "Cannot fire while reloading."
+			return "正在装弹，无法射击。"
 		case "empty":
-			return "Basic Rifle empty. Press R to reload."
+			return "Basic Rifle 弹匣已空，按 R 装弹。"
 		case "match ended":
-			return "Match ended."
+			return "对局已结束。"
 		default:
-			return "Cannot fire."
+			return "当前无法射击。"
 		}
 	}
 	if result.Eliminated {
-		return "Target eliminated."
+		return "目标击杀！+1"
 	}
 	switch result.Impact {
 	case game.ShotImpactCombatant:
-		return "Target hit."
+		return fmt.Sprintf("命中目标，造成 %d 伤害。", game.BasicRifleDamage)
 	case game.ShotImpactWall, game.ShotImpactHalfCover:
-		return "Shot blocked by " + result.Impact.String() + "."
+		return "射击被" + shotImpactChinese(result.Impact) + "阻挡。"
 	default:
-		return "Shot fired."
+		return "已开火，未命中目标。"
+	}
+}
+
+func shotImpactChinese(impact game.ShotImpact) string {
+	switch impact {
+	case game.ShotImpactWall:
+		return "墙体"
+	case game.ShotImpactHalfCover:
+		return "半掩体"
+	default:
+		return "目标"
 	}
 }
 

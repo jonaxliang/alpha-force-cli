@@ -1,6 +1,9 @@
 package ai
 
-const defaultSearchRadius = 5
+const (
+	defaultSearchRadius = 5
+	crowdingPenalty     = 100
+)
 
 type Tile int
 
@@ -191,7 +194,7 @@ func FindUsefulCover(world World, target Combatant) (CoverOption, bool) {
 				continue
 			}
 
-			selfDistance := distance(self, candidate)
+			selfDistance := distance(self, candidate) + friendlyCrowdingPenalty(world, candidate)
 			targetDistance := distance(target.Position, candidate)
 			if !found ||
 				selfDistance < bestDistance ||
@@ -241,7 +244,9 @@ func stepToward(world World, destination Position) (Position, bool) {
 	}
 
 	best := self
-	bestDistance := distance(self, destination)
+	currentDistance := distance(self, destination)
+	bestDistance := currentDistance
+	bestScore := currentDistance
 	found := false
 	for _, direction := range directionsToward(self, destination) {
 		next := self.Add(direction.Delta())
@@ -249,13 +254,15 @@ func stepToward(world World, destination Position) (Position, bool) {
 			continue
 		}
 		nextDistance := distance(next, destination)
-		if !found || nextDistance < bestDistance {
+		nextScore := nextDistance + friendlyCrowdingPenalty(world, next)
+		if !found || nextScore < bestScore {
 			best = next
 			bestDistance = nextDistance
+			bestScore = nextScore
 			found = true
 		}
 	}
-	if !found || bestDistance >= distance(self, destination) {
+	if !found || bestDistance >= currentDistance {
 		return self, false
 	}
 	return best, true
@@ -276,7 +283,7 @@ func repositionStep(world World, target Combatant) (Position, bool) {
 		if _, ok := ClearShotDirection(world, next, target); ok {
 			clearShotBonus = -1000
 		}
-		nextDistance := distance(next, target.Position) + clearShotBonus
+		nextDistance := distance(next, target.Position) + clearShotBonus + friendlyCrowdingPenalty(world, next)
 		if !found || nextDistance < bestDistance {
 			best = next
 			bestDistance = nextDistance
@@ -403,6 +410,27 @@ func searchRadius(world World) int {
 
 func isAdjacent(a, b Position) bool {
 	return a != b && distance(a, b) == 1
+}
+
+func friendlyCrowdingPenalty(world World, position Position) int {
+	for occupied, occupantID := range world.Occupied {
+		if occupantID == "" || isHostileID(world, occupantID) {
+			continue
+		}
+		if isAdjacent(position, occupied) {
+			return crowdingPenalty
+		}
+	}
+	return 0
+}
+
+func isHostileID(world World, id string) bool {
+	for _, hostile := range world.Hostiles {
+		if hostile.ID == id {
+			return true
+		}
+	}
+	return false
 }
 
 func lessPosition(a, b Position) bool {

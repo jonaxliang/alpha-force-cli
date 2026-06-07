@@ -120,109 +120,48 @@ func (m Model) renderOnlineStatusPanel() []string {
 		connection = "Connected"
 	}
 
-	lines := []string{
-		"战况 HUD",
-		"--------",
-	}
+	lines := []string{hudTitleStyle.Render("战况 HUD")}
 	if banner := onlineOutcomeBanner(*snapshot, m.onlineLocalID); banner != "" {
-		lines = append(lines, banner)
+		lines = append(lines, hudBadStyle.Render(banner))
 	}
 	lines = append(lines,
-		fmt.Sprintf("Tick: %d", snapshot.Tick),
 		"Connection: "+connection,
-		fmt.Sprintf("Players: %d/%d", len(snapshot.Players), game.MaxOnlinePlayers),
-		fmt.Sprintf("Surviving Players: %d", onlineAlivePlayers(snapshot.Players)),
-		fmt.Sprintf("Computer Opponents: %d/%d", onlineAliveComputers(snapshot.Computers), len(snapshot.Computers)),
-		"对局结果: "+snapshot.Outcome.String(),
+		fmt.Sprintf("Tick: %d  Players: %d/%d  AI: %d/%d", snapshot.Tick, len(snapshot.Players), game.MaxOnlinePlayers, onlineAliveComputers(snapshot.Computers), len(snapshot.Computers)),
+		fmt.Sprintf("Surviving Players: %d  对局结果: %s", onlineAlivePlayers(snapshot.Players), snapshot.Outcome.String()),
 	)
 	if snapshot.WinnerName != "" {
-		lines = append(lines, "Winner: "+snapshot.WinnerName)
+		lines = append(lines, hudWarnStyle.Render("Winner: "+snapshot.WinnerName))
 	}
-	lines = append(lines,
-		"",
-		"图例",
-		"----",
-		"▲ Host Player",
-		"● 其他 Player",
-		"▵ Computer Opponent",
-		"█ Wall",
-		"▰ Half Cover",
-		"× 射击轨迹",
-		"× 已淘汰",
-	)
 	if local != nil {
 		lines = append(lines,
 			"",
-			"Local: "+local.Nickname,
-			fmt.Sprintf("生命值: %d/%d", local.Health, game.StartingHealth),
+			hudLabelStyle.Render("Local: ")+local.Nickname,
+			fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 		)
 		if alert := localDamageAlert(local.Nickname, local.Health, snapshot.Events); alert != "" {
-			lines = append(lines, alert)
+			lines = append(lines, hudBadStyle.Render(alert))
 		}
 		lines = append(lines,
-			fmt.Sprintf("弹药: %d/%d", local.AmmoCurrent, local.AmmoMax),
-			onlineReloadLine(*local),
-			"Aim: "+local.Aim.String(),
-			fmt.Sprintf("淘汰数: %d", local.Eliminations),
+			fmt.Sprintf("%s  Aim: %s  淘汰数: %d", onlineReloadLine(*local), local.Aim.String(), local.Eliminations),
 		)
 	}
 	lines = append(lines,
 		"",
-		"Players",
-		"-------",
-	)
-	for _, player := range snapshot.Players {
-		marker := " "
-		if player.ID == m.onlineLocalID {
-			marker = "*"
-		}
-		state := "connected"
-		if player.Disconnected {
-			state = "disconnected"
-		}
-		if !player.Alive {
-			state = "down"
-		}
-		role := "PLAYER"
-		if player.IsHost {
-			role = "HOST"
-		}
-		lines = append(lines, fmt.Sprintf("%s %s [%s] %s (%d,%d)", marker, player.Nickname, role, state, player.Position.X, player.Position.Y))
-	}
-	lines = append(lines,
+		hudLabelStyle.Render("Players: ")+onlinePlayerSummary(snapshot.Players, m.onlineLocalID),
+		fmt.Sprintf("AI: %d/%d  %s", onlineAliveComputers(snapshot.Computers), len(snapshot.Computers), onlineComputerSummary(snapshot.Computers)),
+		hudMutedStyle.Render("图例: ▲ Host Player | ● 其他 Player | ▵ Computer Opponent"),
+		hudMutedStyle.Render("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"),
 		"",
-		"Computers",
-		"---------",
+		hudLabelStyle.Render("事件日志"),
 	)
-	for _, computer := range snapshot.Computers {
-		state := "alive"
-		if !computer.Alive {
-			state = "down"
-		}
-		lines = append(lines, fmt.Sprintf("  CPU %s %s %d HP", computer.Nickname, state, computer.Health))
-	}
-	lines = append(lines,
-		"",
-		"事件日志",
-		"--------",
-	)
-	for i := 0; i < 5; i++ {
+
+	for i := 0; i < 4; i++ {
 		line := "  "
 		if i < len(snapshot.Events) {
-			line += snapshot.Events[i]
+			line += styleEvent(snapshot.Events[i])
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines,
-		"",
-		"控制",
-		"----",
-		"WASD move",
-		"Q/E adjust aim",
-		"Space/F fire",
-		"R reload",
-		"Esc menu, ctrl+c quit",
-	)
 	return lines
 }
 
@@ -281,4 +220,53 @@ func onlineAliveComputers(computers []game.OnlineComputerSnapshot) int {
 		}
 	}
 	return count
+}
+
+func onlinePlayerSummary(players []game.OnlinePlayerSnapshot, localID string) string {
+	if len(players) == 0 {
+		return "none"
+	}
+	parts := make([]string, 0, minInt(len(players), 4))
+	for i, player := range players {
+		if i >= 4 {
+			parts = append(parts, fmt.Sprintf("+%d more", len(players)-i))
+			break
+		}
+		marker := " "
+		if player.ID == localID {
+			marker = "*"
+		}
+		state := "up"
+		if player.Disconnected {
+			state = "disc"
+		}
+		if !player.Alive {
+			state = "down"
+		}
+		role := "P"
+		if player.IsHost {
+			role = "HOST"
+		}
+		parts = append(parts, fmt.Sprintf("%s %s[%s] %dHP %s", marker, player.Nickname, role, player.Health, state))
+	}
+	return strings.Join(parts, " | ")
+}
+
+func onlineComputerSummary(computers []game.OnlineComputerSnapshot) string {
+	for _, computer := range computers {
+		if computer.Alive {
+			return fmt.Sprintf("%s %dHP", computer.Nickname, computer.Health)
+		}
+	}
+	if len(computers) > 0 {
+		return "all down"
+	}
+	return "none"
+}
+
+func minInt(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
