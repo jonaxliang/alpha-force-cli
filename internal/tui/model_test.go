@@ -79,6 +79,46 @@ func TestViewShowsResizeMessageWhenTerminalIsTooSmall(t *testing.T) {
 	}
 }
 
+func TestNewModelWithConfigUsesConfiguredMinimumTerminalSize(t *testing.T) {
+	appConfig := config.DefaultAppConfig()
+	appConfig.TUI.MinWidth = 120
+	appConfig.TUI.MinHeight = 40
+	model := NewModelWithConfig(config.DefaultSettings(), nil, appConfig)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 119, Height: 39})
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "120x40") {
+		t.Fatalf("resize view should use configured minimum size:\n%s", view)
+	}
+}
+
+func TestNewModelWithConfigUsesConfiguredSoloTickInterval(t *testing.T) {
+	appConfig := config.DefaultAppConfig()
+	appConfig.Solo.TickIntervalMS = 250
+	model := NewModelWithConfig(config.DefaultSettings(), nil, appConfig)
+
+	if got := model.soloTickInterval(); got != 250*time.Millisecond {
+		t.Fatalf("solo tick interval = %s, want 250ms", got)
+	}
+}
+
+func TestNicknameEditorEchoesTypedValueBeforeSaving(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSettings
+	model.settingsCursor = 0
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Nova")})
+	model = updated.(Model)
+
+	view := model.View()
+	if !strings.Contains(view, "当前输入：PlayerNova") {
+		t.Fatalf("nickname editor should echo typed value before saving:\n%s", view)
+	}
+}
+
 func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Nickname = "Ace"
@@ -430,6 +470,7 @@ func TestSoloModeFailureViewFitsMinimumHeightAndExplainsTotalDamage(t *testing.T
 	}
 
 	view := model.View()
+	minHeight := config.DefaultAppConfig().TUI.MinHeight
 	if got := len(strings.Split(view, "\n")); got > minHeight {
 		t.Fatalf("solo failure view line count = %d, want at most %d:\n%s", got, minHeight, view)
 	}
@@ -849,6 +890,7 @@ func TestOnlineViewFitsMinimumHeightWithFullRoomSnapshot(t *testing.T) {
 	model.onlineSnapshot = &snapshot
 
 	view := model.View()
+	minHeight := config.DefaultAppConfig().TUI.MinHeight
 	if got := len(strings.Split(view, "\n")); got > minHeight {
 		t.Fatalf("online view line count = %d, want at most %d:\n%s", got, minHeight, view)
 	}

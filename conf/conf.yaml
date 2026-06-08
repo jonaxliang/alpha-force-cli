@@ -1,0 +1,11 @@
+defaults:
+  nickname: "Player"
+  port: 7777
+  mouse_input: false
+
+tui:
+  min_width: 100
+  min_height: 32
+
+solo:
+  tick_interval_ms: 100

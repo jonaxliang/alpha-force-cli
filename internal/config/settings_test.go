@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func withUserConfigDir(t *testing.T) string {
@@ -44,6 +45,29 @@ func TestLoadUsesDefaultsWhenSettingsFileDoesNotExist(t *testing.T) {
 	}
 	if settings.SetupComplete {
 		t.Fatal("missing settings file should require first-run setup")
+	}
+}
+
+func TestLoadAppConfigReadsEmbeddedConfYAML(t *testing.T) {
+	cfg, err := LoadAppConfig()
+	if err != nil {
+		t.Fatalf("LoadAppConfig returned error: %v", err)
+	}
+
+	if cfg.Defaults.Nickname != "Player" {
+		t.Fatalf("default nickname = %q, want Player", cfg.Defaults.Nickname)
+	}
+	if cfg.Defaults.Port != 7777 {
+		t.Fatalf("default port = %d, want 7777", cfg.Defaults.Port)
+	}
+	if cfg.Defaults.MouseInput {
+		t.Fatal("default mouse input should be false")
+	}
+	if cfg.TUI.MinWidth != 100 || cfg.TUI.MinHeight != 32 {
+		t.Fatalf("tui minimum size = %dx%d, want 100x32", cfg.TUI.MinWidth, cfg.TUI.MinHeight)
+	}
+	if got := cfg.Solo.TickInterval(); got != 100*time.Millisecond {
+		t.Fatalf("solo tick interval = %s, want 100ms", got)
 	}
 }
 

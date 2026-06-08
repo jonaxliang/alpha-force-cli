@@ -22,10 +22,11 @@ type Settings struct {
 }
 
 func DefaultSettings() Settings {
+	defaults := DefaultAppConfig().Defaults
 	return Settings{
-		Nickname:      "Player",
-		DefaultPort:   DefaultPort,
-		MouseInput:    false,
+		Nickname:      defaults.Nickname,
+		DefaultPort:   defaults.Port,
+		MouseInput:    defaults.MouseInput,
 		SetupComplete: true,
 	}
 }
@@ -86,7 +87,7 @@ func normalize(settings Settings) Settings {
 		settings.Nickname = DefaultSettings().Nickname
 	}
 	if settings.DefaultPort <= 0 || settings.DefaultPort > 65535 {
-		settings.DefaultPort = DefaultPort
+		settings.DefaultPort = DefaultSettings().DefaultPort
 	}
 	return settings
 }

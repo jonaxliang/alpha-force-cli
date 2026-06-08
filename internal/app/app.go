@@ -10,6 +10,11 @@ import (
 )
 
 func Run() error {
+	appConfig, err := config.LoadAppConfig()
+	if err != nil {
+		appConfig = config.DefaultAppConfig()
+	}
+
 	settings, err := config.Load()
 
 	var warnings []string
@@ -22,7 +27,7 @@ func Run() error {
 		options = append(options, tea.WithMouseCellMotion())
 	}
 
-	program := tea.NewProgram(tui.NewModel(settings, warnings), options...)
+	program := tea.NewProgram(tui.NewModelWithConfig(settings, warnings, appConfig), options...)
 	if _, runErr := program.Run(); runErr != nil {
 		return fmt.Errorf("run Alpha Force TUI: %w", runErr)
 	}

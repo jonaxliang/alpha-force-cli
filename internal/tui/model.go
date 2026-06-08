@@ -15,9 +15,7 @@ import (
 )
 
 const (
-	minWidth  = 100
-	minHeight = 32
-	appLogo   = "黒猫 ◈"
+	appLogo = "黒猫 ◈"
 )
 
 var (
@@ -151,8 +149,9 @@ type lobbyClosedMsg struct {
 }
 
 type Model struct {
-	settings config.Settings
-	warnings []string
+	settings  config.Settings
+	appConfig config.AppConfig
+	warnings  []string
 
 	screen          screen
 	menuCursor      int
@@ -175,9 +174,13 @@ type Model struct {
 }
 
 func NewModel(settings config.Settings, warnings []string) Model {
+	return NewModelWithConfig(settings, warnings, config.DefaultAppConfig())
+}
+
+func NewModelWithConfig(settings config.Settings, warnings []string, appConfig config.AppConfig) Model {
 	input := textinput.New()
-	input.Prompt = "> "
-	input.CharLimit = 32
+	configureTextInput(&input, 32)
+	appConfig = config.NormalizeAppConfig(appConfig)
 	screen := screenMenu
 	status := "选择模式，或打开本地设置。"
 	if !settings.SetupComplete {
@@ -189,12 +192,24 @@ func NewModel(settings config.Settings, warnings []string) Model {
 	}
 
 	return Model{
-		settings: settings,
-		warnings: warnings,
-		screen:   screen,
-		status:   status,
-		input:    input,
+		settings:  settings,
+		appConfig: appConfig,
+		warnings:  warnings,
+		screen:    screen,
+		status:    status,
+		input:     input,
 	}
+}
+
+func configureTextInput(input *textinput.Model, limit int) {
+	input.Prompt = "> "
+	input.CharLimit = limit
+	input.TextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8FAFC")).Bold(true)
+	input.PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#86EFAC")).Bold(true)
+	input.PlaceholderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#94A3B8"))
+	input.Cursor.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#020617")).Background(lipgloss.Color("#FACC15"))
+	input.Cursor.TextStyle = input.TextStyle
+	input.SetCursorMode(textinput.CursorStatic)
 }
 
 func (m Model) Init() tea.Cmd {
@@ -335,12 +350,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.screen != screenSolo || m.match == nil {
 			return m, nil
 		}
-		m.match.Tick(soloTickInterval)
+		m.match.Tick(m.soloTickInterval())
 		if m.match.Outcome() != game.OutcomeActive {
 			m.status = soloOutcomeStatus(m.match.Outcome())
 			return m, nil
 		}
-		return m, soloTickCmd()
+		return m, soloTickCmd(m.soloTickInterval())
 	case tea.MouseMsg:
 		if !m.isTooSmall() && m.screen == screenSolo && m.settings.MouseInput {
 			return m.updateSoloMouse(msg)
@@ -521,7 +536,7 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.match = game.NewSoloMatch(m.settings.Nickname)
 			m.screen = screenSolo
 			m.status = "单人对局已开始。"
-			return m, soloTickCmd()
+			return m, soloTickCmd(m.soloTickInterval())
 		case "Create Room":
 			m.status = fmt.Sprintf("正在端口 %d 创建房间...", m.settings.DefaultPort)
 			return m, startHostCmd(m.settings.DefaultPort, m.settings.Nickname)
@@ -662,9 +677,9 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) startEditor(next screen, value string, limit int) {
+	configureTextInput(&m.input, limit)
 	m.input.SetValue(value)
 	m.input.CursorEnd()
-	m.input.CharLimit = limit
 	m.input.Focus()
 	m.screen = next
 	m.status = "Press enter to accept or esc to cancel."
@@ -760,21 +775,24 @@ func (m Model) editorView(section, field, help string) string {
 	b.WriteString(menuMetaStyle.Render(field))
 	b.WriteByte('\n')
 	b.WriteString(m.input.View())
+	b.WriteString("\n")
+	b.WriteString(menuMetaStyle.Render("当前输入："))
+	b.WriteString(hudGoodStyle.Render(m.input.Value()))
 	return b.String()
 }
 
 func (m Model) resizeView() string {
 	return fmt.Sprintf(
 		"Resize terminal\n\nAlpha Force requires at least %dx%d terminal cells.\nCurrent size: %dx%d.\n\nPress q to quit.",
-		minWidth,
-		minHeight,
+		m.appConfig.TUI.MinWidth,
+		m.appConfig.TUI.MinHeight,
 		m.width,
 		m.height,
 	)
 }
 
 func (m Model) isTooSmall() bool {
-	return m.width > 0 && m.height > 0 && (m.width < minWidth || m.height < minHeight)
+	return m.width > 0 && m.height > 0 && (m.width < m.appConfig.TUI.MinWidth || m.height < m.appConfig.TUI.MinHeight)
 }
 
 func menuItems() []string {

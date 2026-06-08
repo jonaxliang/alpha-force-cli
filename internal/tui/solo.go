@@ -11,16 +11,19 @@ import (
 )
 
 const (
-	mapOriginX       = 0
-	soloTickInterval = 100 * time.Millisecond
+	mapOriginX = 0
 )
 
 type soloTickMsg time.Time
 
-func soloTickCmd() tea.Cmd {
-	return tea.Tick(soloTickInterval, func(t time.Time) tea.Msg {
+func soloTickCmd(interval time.Duration) tea.Cmd {
+	return tea.Tick(interval, func(t time.Time) tea.Msg {
 		return soloTickMsg(t)
 	})
+}
+
+func (m Model) soloTickInterval() time.Duration {
+	return m.appConfig.Solo.TickInterval()
 }
 
 func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
