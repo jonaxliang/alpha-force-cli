@@ -28,6 +28,16 @@ func TestMenuViewShowsRequiredEntries(t *testing.T) {
 	}
 }
 
+func TestAppHeaderIncludesBlackCatLogo(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	view := model.View()
+	for _, want := range []string{"黒猫", "ALPHA FORCE"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("app header should include %q:\n%s", want, view)
+		}
+	}
+}
+
 func TestFirstRunRequiresNicknameAndSavesBeforeMenu(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.SetupComplete = false
@@ -81,13 +91,33 @@ func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
 
 	view := model.View()
 	for _, want := range []string{
-		"Solo Mode", "A", "1", "█", "▰", "▲", "▿", "Ace",
+		"ALPHA FORCE", "Solo Mode", "战术地图", "列=每5格数字", "01", "1", "█", "▰", "▲", "▿", "│", "Ace",
 		"生命值", "弹药", "淘汰数", "对局结果", "Computer Opponents",
 		"事件日志", "图例", "▲ 本地 Player", "▵ Computer Opponent",
 		"█ Wall", "▰ Half Cover", "× 轨迹", "!! 命中", "K! 击杀", "## 阻挡",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo mode view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestSoloModeViewUsesTacticalDashboardSections(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSolo
+	model.match = game.NewSoloMatch("Ace")
+
+	view := model.View()
+	for _, want := range []string{
+		"MAP / 地图",
+		"PLAYER / 本地状态",
+		"COMBAT / 战斗反馈",
+		"EVENTS / 事件日志",
+		"CONTROLS / 操作",
+		"WASD 移动",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("solo dashboard should include section %q:\n%s", want, view)
 		}
 	}
 }
@@ -157,6 +187,84 @@ func TestTacticalMapDoesNotRenderUnitNamesInsideGrid(t *testing.T) {
 			t.Fatalf("online tactical map should use symbols only and keep %q out of the grid:\n%s", name, onlineMapView)
 		}
 	}
+}
+
+func TestTacticalMapUsesReadableNumericColumnTicks(t *testing.T) {
+	arena := tuiTestArena(
+		[]string{
+			"#####",
+			"#...#",
+			"#####",
+		},
+		game.Position{X: 1, Y: 1},
+		nil,
+	)
+
+	lines := renderTacticalMap(arena, nil, nil)
+	if len(lines) < 2 {
+		t.Fatalf("tactical map lines = %d, want title and header rows", len(lines))
+	}
+	header := lines[1]
+	for _, want := range []string{"01", "05"} {
+		if !strings.Contains(header, want) {
+			t.Fatalf("tactical map header missing numeric coordinate %q:\n%s", want, strings.Join(lines, "\n"))
+		}
+	}
+	for _, dense := range []string{"0102", "0203", "0304", "0405"} {
+		if strings.Contains(header, dense) {
+			t.Fatalf("tactical map header should not render dense adjacent coordinates %q:\n%s", dense, strings.Join(lines, "\n"))
+		}
+	}
+	for _, old := range []string{" A", " B", " C", " D", " E"} {
+		if strings.Contains(header, old) {
+			t.Fatalf("tactical map header should not use letter coordinate %q:\n%s", old, strings.Join(lines, "\n"))
+		}
+	}
+	if !strings.Contains(lines[0], "战术地图") || !strings.Contains(lines[0], "列=每5格数字") {
+		t.Fatalf("tactical map should render a stronger title and coordinate hint:\n%s", strings.Join(lines, "\n"))
+	}
+}
+
+func TestStatusPanelEventLogEntriesAlignWithHeading(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSolo
+	model.match = game.NewSoloMatch("Ace")
+
+	lines := model.renderStatusPanel()
+	heading := indexOfLineContaining(lines, "事件日志")
+	if heading < 0 || heading+1 >= len(lines) {
+		t.Fatalf("status panel should render event log heading followed by entries:\n%s", strings.Join(lines, "\n"))
+	}
+	if strings.HasPrefix(lines[heading+1], " ") {
+		t.Fatalf("event log entry should align with heading, got %q after %q", lines[heading+1], lines[heading])
+	}
+
+	model.screen = screenOnline
+	model.onlineLocalID = "p1"
+	model.onlineSnapshot = &game.OnlineSnapshot{
+		Map: game.PresetMap(),
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "p1", Nickname: "Ace", Alive: true, Health: game.StartingHealth},
+		},
+		Events: []string{"Ace hit AI-1 for 25."},
+	}
+	lines = model.renderOnlineStatusPanel()
+	heading = indexOfLineContaining(lines, "事件日志")
+	if heading < 0 || heading+1 >= len(lines) {
+		t.Fatalf("online status panel should render event log heading followed by entries:\n%s", strings.Join(lines, "\n"))
+	}
+	if strings.HasPrefix(lines[heading+1], " ") {
+		t.Fatalf("online event log entry should align with heading, got %q after %q", lines[heading+1], lines[heading])
+	}
+}
+
+func indexOfLineContaining(lines []string, text string) int {
+	for i, line := range lines {
+		if strings.Contains(line, text) {
+			return i
+		}
+	}
+	return -1
 }
 
 func hasIndentedLineContaining(view, text string) bool {
@@ -330,6 +438,31 @@ func TestSoloModeFailureViewFitsMinimumHeightAndExplainsTotalDamage(t *testing.T
 	}
 	if got := strings.Count(view, "hit Ace for 25."); got < 4 {
 		t.Fatalf("solo failure event log should keep all four lethal hits, got %d:\n%s", got, view)
+	}
+}
+
+func TestSoloModeFailureViewExplainsEliminationAndNextAction(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSolo
+	model.match = game.NewMatch(tuiTestArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 4, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+
+	for i := 0; i < 20 && model.match.Outcome() == game.OutcomeActive; i++ {
+		model.match.Tick(game.BasicRifleCooldown)
+	}
+
+	view := model.View()
+	for _, want := range []string{"你已被淘汰", "不能继续行动", "按 Esc 返回主菜单", "按 Ctrl+C 退出"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("solo failure view should explain elimination and next action %q:\n%s", want, view)
+		}
 	}
 }
 
@@ -553,7 +686,7 @@ func TestOnlineMatchViewRendersSnapshotNicknamesAndDoesNotPredictMovement(t *tes
 
 	view := model.View()
 	for _, want := range []string{
-		"Online Room Mode", "A", "1", "█", "▰", "▶", "●", "◃", "×",
+		"ALPHA FORCE", "Online Room Mode", "战术地图", "列=每5格数字", "01", "1", "█", "▰", "▶", "●", "◃", "×", "│",
 		"HostPlay", "LongNick", "AI-1", "Connection: Connected",
 		"生命值: 75/100", "弹药: 6/8", "Reloading", "淘汰数",
 		"事件日志", "HostPlay hit AI-1 for 25.",
@@ -603,6 +736,63 @@ func TestOnlineMatchViewHighlightsLocalDamageAndOutcome(t *testing.T) {
 	for _, want := range []string{"受到攻击：1 次 / -25 HP", "对局结束", "Winner: HostPlay"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online ended match should show %q alert text:\n%s", want, view)
+		}
+	}
+}
+
+func TestOnlineModeViewUsesTacticalDashboardSections(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.onlineLocalID = "host"
+	model.onlineSnapshot = &game.OnlineSnapshot{
+		Map: game.PresetMap(),
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "host", Nickname: "HostPlay", Alive: true, Health: game.StartingHealth, AmmoCurrent: game.BasicRifleMagazineSize, AmmoMax: game.BasicRifleMagazineSize, IsHost: true},
+		},
+		Outcome: game.OutcomeActive,
+	}
+
+	view := model.View()
+	for _, want := range []string{
+		"MAP / 地图",
+		"PLAYER / 本地状态",
+		"COMBAT / 战斗反馈",
+		"EVENTS / 事件日志",
+		"CONTROLS / 操作",
+		"WASD 移动",
+	} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("online dashboard should include section %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestOnlineMatchViewExplainsLocalEliminationAndNextAction(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.onlineLocalID = "p1"
+	model.onlineSnapshot = &game.OnlineSnapshot{
+		Map: tuiTestArena(
+			[]string{
+				"#####",
+				"#...#",
+				"#####",
+			},
+			game.Position{X: 1, Y: 1},
+			nil,
+		),
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "host", Nickname: "HostPlay", Position: game.Position{X: 1, Y: 1}, Aim: game.DirectionEast, Alive: true, Health: game.StartingHealth, AmmoCurrent: 7, AmmoMax: game.BasicRifleMagazineSize, IsHost: true},
+			{ID: "p1", Nickname: "Guest", Position: game.Position{X: 2, Y: 1}, Aim: game.DirectionWest, Alive: false, Health: 0, AmmoCurrent: 6, AmmoMax: game.BasicRifleMagazineSize},
+		},
+		Events:  []string{"HostPlay eliminated Guest."},
+		Outcome: game.OutcomeActive,
+	}
+
+	view := model.View()
+	for _, want := range []string{"你已被淘汰", "等待本局结束", "按 Esc 离开房间", "按 Ctrl+C 退出"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("online view should explain local elimination and next action %q:\n%s", want, view)
 		}
 	}
 }

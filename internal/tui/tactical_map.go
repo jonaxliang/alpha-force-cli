@@ -11,7 +11,7 @@ import (
 
 const (
 	tacticalMapGridOffsetX = 3
-	tacticalMapGridOffsetY = 1
+	tacticalMapGridOffsetY = 2
 	tacticalCellWidth      = 2
 )
 
@@ -37,6 +37,10 @@ type tacticalCell struct {
 }
 
 var (
+	tacticalMapTitleStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#E0F2FE")).
+				Background(lipgloss.Color("#0F172A")).
+				Bold(true)
 	tacticalHeaderStyle = lipgloss.NewStyle().
 				Foreground(lipgloss.Color("#DBEAFE")).
 				Background(lipgloss.Color("#075985")).
@@ -115,7 +119,8 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 		placeTacticalImpact(cells, tracer)
 	}
 
-	lines := make([]string, 0, arena.Height+1)
+	lines := make([]string, 0, arena.Height+tacticalMapGridOffsetY)
+	lines = append(lines, tacticalMapTitle(arena.Width, arena.Height))
 	lines = append(lines, tacticalColumnHeader(arena.Width))
 	for y, row := range cells {
 		var b strings.Builder
@@ -128,17 +133,25 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 	return lines
 }
 
+func tacticalMapTitle(width, height int) string {
+	return tacticalMapTitleStyle.Render(fmt.Sprintf("▣ 战术地图  行=左侧数字  列=每5格数字  %dx%d", width, height))
+}
+
 func tacticalColumnHeader(width int) string {
 	var b strings.Builder
 	b.WriteString(tacticalHeaderStyle.Render("   "))
 	for x := 0; x < width; x++ {
-		b.WriteString(tacticalHeaderStyle.Render(padTacticalText(tacticalColumnLabel(x))))
+		b.WriteString(tacticalHeaderStyle.Render(padTacticalText(tacticalColumnLabel(x, width))))
 	}
 	return b.String()
 }
 
-func tacticalColumnLabel(index int) string {
-	return string(rune('A' + index%26))
+func tacticalColumnLabel(index, width int) string {
+	column := index + 1
+	if column == 1 || column%5 == 0 || column == width {
+		return fmt.Sprintf("%02d", column)
+	}
+	return ""
 }
 
 func tacticalTileText(tile game.Tile) string {

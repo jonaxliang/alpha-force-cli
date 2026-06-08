@@ -113,7 +113,10 @@ func (m Model) soloView() string {
 	panelLines := m.renderStatusPanel()
 
 	var b strings.Builder
-	b.WriteString("Solo Mode\n\n")
+	b.WriteString(dashboardMapTitleStyle.Render("MAP / 地图"))
+	b.WriteString("  ")
+	b.WriteString(hudMutedStyle.Render("Solo Mode"))
+	b.WriteByte('\n')
 	lineCount := len(mapLines)
 	if len(panelLines) > lineCount {
 		lineCount = len(panelLines)
@@ -124,7 +127,7 @@ func (m Model) soloView() string {
 		} else {
 			b.WriteString(tacticalMapBlank(m.match.Map().Width))
 		}
-		b.WriteString("  |  ")
+		b.WriteString(hudMutedStyle.Render("  │  "))
 		if i < len(panelLines) {
 			b.WriteString(panelLines[i])
 		}
@@ -160,7 +163,7 @@ func (m Model) renderStatusPanel() []string {
 	events := m.match.Events()
 	totalOpponents := len(m.match.ComputerOpponents())
 
-	lines := []string{hudTitleStyle.Render("战况 HUD")}
+	lines := []string{dashboardPlayerTitleStyle.Render("PLAYER / 本地状态")}
 	if banner := soloOutcomeBanner(m.match.Outcome()); banner != "" {
 		lines = append(lines, hudBadStyle.Render(banner))
 	}
@@ -168,6 +171,9 @@ func (m Model) renderStatusPanel() []string {
 		hudLabelStyle.Render("本地 Player: ")+local.Nickname,
 		fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 	)
+	if !local.Alive {
+		lines = append(lines, hudBadStyle.Render("你已被淘汰，不能继续行动。按 Esc 返回主菜单，按 Ctrl+C 退出。"))
+	}
 	if alert := localDamageAlert(local.Nickname, local.Health, events); alert != "" {
 		lines = append(lines, hudBadStyle.Render(alert))
 	}
@@ -177,11 +183,12 @@ func (m Model) renderStatusPanel() []string {
 		hudMutedStyle.Render("图例: ▲ 本地 Player | ▵ Computer Opponent"),
 		hudMutedStyle.Render("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"),
 		"",
-		hudLabelStyle.Render("事件日志"),
+		dashboardCombatTitleStyle.Render("COMBAT / 战斗反馈")+"  "+combatSummaryFromEvents(events, local.Health, local.Alive),
+		dashboardEventsTitleStyle.Render("EVENTS / 事件日志"),
 	)
 
 	for i := 0; i < 8; i++ {
-		line := "  "
+		line := ""
 		if i < len(events) {
 			line += styleEvent(events[i])
 		}
@@ -189,6 +196,28 @@ func (m Model) renderStatusPanel() []string {
 	}
 
 	return lines
+}
+
+func combatSummaryFromEvents(events []string, health int, alive bool) string {
+	if !alive {
+		return hudBadStyle.Render("× 你已被淘汰")
+	}
+	if len(events) == 0 {
+		return hudMutedStyle.Render("等待交火")
+	}
+	latest := events[0]
+	switch {
+	case strings.Contains(latest, "eliminated"):
+		return hudBadStyle.Render("K! 淘汰事件")
+	case strings.Contains(latest, "hit"):
+		return hudWarnStyle.Render("!! 命中 / 受击")
+	case strings.Contains(latest, "blocked"):
+		return hudWarnStyle.Render("## 掩体阻挡")
+	case health < game.StartingHealth:
+		return hudWarnStyle.Render("!! 本地受伤")
+	default:
+		return hudMutedStyle.Render("战斗中")
+	}
 }
 
 func reloadLine(local game.Combatant) string {

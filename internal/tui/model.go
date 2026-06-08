@@ -17,6 +17,7 @@ import (
 const (
 	minWidth  = 100
 	minHeight = 32
+	appLogo   = "黒猫 ◈"
 )
 
 var (
@@ -59,6 +60,16 @@ var (
 				Foreground(lipgloss.Color("#FDBA74"))
 	menuHelpStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#94A3B8"))
+	appHeaderStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#F8FAFC")).
+			Background(lipgloss.Color("#111827")).
+			Bold(true).
+			Padding(0, 1)
+	appLogoStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#020617")).
+			Background(lipgloss.Color("#FACC15")).
+			Bold(true).
+			Padding(0, 1)
 	hudTitleStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#E0F2FE")).
 			Background(lipgloss.Color("#0369A1")).
@@ -77,6 +88,21 @@ var (
 			Bold(true)
 	hudMutedStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#94A3B8"))
+	dashboardMapTitleStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#38BDF8")).
+				Bold(true)
+	dashboardPlayerTitleStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#22D3EE")).
+					Bold(true)
+	dashboardCombatTitleStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#FB923C")).
+					Bold(true)
+	dashboardEventsTitleStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#C084FC")).
+					Bold(true)
+	dashboardControlsTitleStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#86EFAC")).
+					Bold(true)
 )
 
 type screen int
@@ -176,6 +202,10 @@ func (m Model) Init() tea.Cmd {
 		return tea.EnableMouseCellMotion
 	}
 	return nil
+}
+
+func appHeaderTitle() string {
+	return appLogoStyle.Render(appLogo) + " " + appHeaderStyle.Render("ALPHA FORCE")
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -366,8 +396,10 @@ func (m Model) View() string {
 	}
 
 	var b strings.Builder
-	b.WriteString("Alpha Force\n")
-	b.WriteString("===========\n\n")
+	b.WriteString(appHeaderTitle())
+	b.WriteByte('\n')
+	b.WriteString(menuSubtitleStyle.Render("战术地图 / 半实时 PvPvE"))
+	b.WriteString("\n\n")
 
 	if len(m.warnings) > 0 {
 		for _, warning := range m.warnings {
@@ -389,9 +421,13 @@ func (m Model) View() string {
 	b.WriteString(m.status)
 	b.WriteString("\n\n")
 	if m.screen == screenSolo {
-		b.WriteString("Controls: WASD move, Q/E aim, Space/F fire, R reload, mouse aim when enabled, esc back to menu, ctrl+c quit.")
+		b.WriteString(dashboardControlsTitleStyle.Render("CONTROLS / 操作"))
+		b.WriteString("  ")
+		b.WriteString(hudGoodStyle.Render("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 返回主菜单  Ctrl+C 退出"))
 	} else if m.screen == screenOnline {
-		b.WriteString("Controls: WASD move, Q/E aim, Space/F fire, R reload, esc closes online room, ctrl+c quit.")
+		b.WriteString(dashboardControlsTitleStyle.Render("CONTROLS / 操作"))
+		b.WriteString("  ")
+		b.WriteString(hudGoodStyle.Render("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 离开房间  Ctrl+C 退出"))
 	} else if m.screen == screenLobby {
 		b.WriteString("Controls: host presses Enter or S to start, esc returns to menu, ctrl+c quits.")
 	} else {
@@ -406,7 +442,7 @@ func (m Model) View() string {
 
 func (m Model) panelView(body string) string {
 	var b strings.Builder
-	b.WriteString(menuTitleStyle.Render("ALPHA FORCE"))
+	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
 	b.WriteString(menuSubtitleStyle.Render("战术终端 / LAN PvPvE"))
 	b.WriteString("\n\n")
@@ -647,7 +683,7 @@ func (m Model) menuView() string {
 	}
 
 	var b strings.Builder
-	b.WriteString(menuTitleStyle.Render("ALPHA FORCE"))
+	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
 	b.WriteString(menuSubtitleStyle.Render("战术终端 / LAN PvPvE"))
 	b.WriteString("\n\n")

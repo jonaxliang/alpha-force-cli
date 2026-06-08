@@ -66,7 +66,10 @@ func (m Model) onlineView() string {
 	panelLines := m.renderOnlineStatusPanel()
 
 	var b strings.Builder
-	b.WriteString("Online Room Mode\n\n")
+	b.WriteString(dashboardMapTitleStyle.Render("MAP / 地图"))
+	b.WriteString("  ")
+	b.WriteString(hudMutedStyle.Render("Online Room Mode"))
+	b.WriteByte('\n')
 	lineCount := len(mapLines)
 	if len(panelLines) > lineCount {
 		lineCount = len(panelLines)
@@ -77,7 +80,7 @@ func (m Model) onlineView() string {
 		} else {
 			b.WriteString(tacticalMapBlank(m.onlineSnapshot.Map.Width))
 		}
-		b.WriteString("  |  ")
+		b.WriteString(hudMutedStyle.Render("  │  "))
 		if i < len(panelLines) {
 			b.WriteString(panelLines[i])
 		}
@@ -120,7 +123,7 @@ func (m Model) renderOnlineStatusPanel() []string {
 		connection = "Connected"
 	}
 
-	lines := []string{hudTitleStyle.Render("战况 HUD")}
+	lines := []string{dashboardPlayerTitleStyle.Render("PLAYER / 本地状态")}
 	if banner := onlineOutcomeBanner(*snapshot, m.onlineLocalID); banner != "" {
 		lines = append(lines, hudBadStyle.Render(banner))
 	}
@@ -138,6 +141,9 @@ func (m Model) renderOnlineStatusPanel() []string {
 			hudLabelStyle.Render("Local: ")+local.Nickname,
 			fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 		)
+		if !local.Alive {
+			lines = append(lines, hudBadStyle.Render("你已被淘汰，等待本局结束。按 Esc 离开房间，按 Ctrl+C 退出。"))
+		}
 		if alert := localDamageAlert(local.Nickname, local.Health, snapshot.Events); alert != "" {
 			lines = append(lines, hudBadStyle.Render(alert))
 		}
@@ -152,17 +158,28 @@ func (m Model) renderOnlineStatusPanel() []string {
 		hudMutedStyle.Render("图例: ▲ Host Player | ● 其他 Player | ▵ Computer Opponent"),
 		hudMutedStyle.Render("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"),
 		"",
-		hudLabelStyle.Render("事件日志"),
+		dashboardCombatTitleStyle.Render("COMBAT / 战斗反馈")+"  "+onlineCombatSummary(snapshot.Events, local),
+		dashboardEventsTitleStyle.Render("EVENTS / 事件日志"),
 	)
 
 	for i := 0; i < 4; i++ {
-		line := "  "
+		line := ""
 		if i < len(snapshot.Events) {
 			line += styleEvent(snapshot.Events[i])
 		}
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+func onlineCombatSummary(events []string, local *game.OnlinePlayerSnapshot) string {
+	health := game.StartingHealth
+	alive := true
+	if local != nil {
+		health = local.Health
+		alive = local.Alive
+	}
+	return combatSummaryFromEvents(events, health, alive)
 }
 
 func (m Model) localOnlinePlayer() *game.OnlinePlayerSnapshot {
