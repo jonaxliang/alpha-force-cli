@@ -11,7 +11,7 @@ Alpha Force CLI 是一个 Go + Bubble Tea 终端游戏。应用包含 Solo Mode 
 - `internal/config`：本地设置加载与保存。
 - `internal/game`：地图、移动、战斗、胜负、快照等核心模拟。
 - `internal/ai`：Computer Opponent 的轻量 Cover AI。
-- `internal/net`：LAN host/client 协议、lobby、快照广播和断线处理。
+- `internal/lan`：LAN host/client 协议、lobby、快照广播和断线处理。
 - `internal/tui`：Bubble Tea 模型、输入翻译、菜单、HUD 和地图渲染。
 - `docs/issues/alpha-force-v1`：v1 issue 切片说明。
 - `docs/verification`：自动化验收和手动验收清单。
@@ -41,7 +41,7 @@ go test ./...
 涉及模拟、网络或 TUI 行为时，优先追加：
 
 ```sh
-go test -race ./internal/game ./internal/ai ./internal/net ./internal/tui
+go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui
 go vet ./...
 ```
 

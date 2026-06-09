@@ -43,6 +43,7 @@ type OnlinePlayerSnapshot struct {
 type OnlineComputerSnapshot struct {
 	ID                string        `json:"id"`
 	Nickname          string        `json:"nickname"`
+	Behavior          string        `json:"behavior,omitempty"`
 	Position          Position      `json:"position"`
 	Aim               Direction     `json:"aim"`
 	Alive             bool          `json:"alive"`
@@ -56,30 +57,34 @@ type OnlineComputerSnapshot struct {
 }
 
 type OnlineSnapshot struct {
-	Tick       uint64                   `json:"tick"`
-	Map        Map                      `json:"map"`
-	Players    []OnlinePlayerSnapshot   `json:"players"`
-	Computers  []OnlineComputerSnapshot `json:"computers,omitempty"`
-	Tracers    []Tracer                 `json:"tracers,omitempty"`
-	Events     []string                 `json:"events,omitempty"`
-	Outcome    Outcome                  `json:"outcome,omitempty"`
-	WinnerID   string                   `json:"winner_id,omitempty"`
-	WinnerName string                   `json:"winner_name,omitempty"`
-	Connection string                   `json:"connection,omitempty"`
+	Tick                      uint64                   `json:"tick"`
+	Map                       Map                      `json:"map"`
+	Players                   []OnlinePlayerSnapshot   `json:"players"`
+	Computers                 []OnlineComputerSnapshot `json:"computers,omitempty"`
+	Tracers                   []Tracer                 `json:"tracers,omitempty"`
+	Events                    []string                 `json:"events,omitempty"`
+	Outcome                   Outcome                  `json:"outcome,omitempty"`
+	WinnerID                  string                   `json:"winner_id,omitempty"`
+	WinnerName                string                   `json:"winner_name,omitempty"`
+	Connection                string                   `json:"connection,omitempty"`
+	OpeningCountdownRemaining time.Duration            `json:"opening_countdown_remaining,omitempty"`
+	Settlement                *MatchSettlement         `json:"settlement,omitempty"`
 }
 
 type OnlineMatch struct {
-	arena        Map
-	players      []Combatant
-	computers    []Combatant
-	pending      map[string]OnlineInput
-	disconnected map[string]bool
-	events       []string
-	tracers      []Tracer
-	outcome      Outcome
-	winnerID     string
-	winnerName   string
-	tick         uint64
+	arena                     Map
+	players                   []Combatant
+	computers                 []Combatant
+	pending                   map[string]OnlineInput
+	disconnected              map[string]bool
+	events                    []string
+	tracers                   []Tracer
+	outcome                   Outcome
+	winnerID                  string
+	winnerName                string
+	tick                      uint64
+	openingCountdownRemaining time.Duration
+	elapsed                   time.Duration
 }
 
 func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
@@ -97,7 +102,7 @@ func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
 		arena:        cloneMap(arena),
 		pending:      make(map[string]OnlineInput),
 		disconnected: make(map[string]bool),
-		events:       []string{"Online match started."},
+		events:       []string{"Online match 开始。"},
 	}
 
 	occupied := make(map[Position]bool)
@@ -119,7 +124,7 @@ func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
 		})
 	}
 	match.ensureComputerOpponents(occupied)
-	match.addEvent("Computer opponents deployed.")
+	match.addEvent("Computer Opponents 已部署。")
 	return match, nil
 }
 
@@ -128,6 +133,9 @@ func (m *OnlineMatch) ApplyInput(input OnlineInput) {
 		return
 	}
 	if m.disconnected[input.PlayerID] {
+		return
+	}
+	if m.inOpeningCountdown() {
 		return
 	}
 	if existing, ok := m.pending[input.PlayerID]; ok {
@@ -141,6 +149,42 @@ func (m *OnlineMatch) ApplyInput(input OnlineInput) {
 		input.Reload = input.Reload || existing.Reload
 	}
 	m.pending[input.PlayerID] = input
+}
+
+func (m *OnlineMatch) StartOpeningCountdown(duration time.Duration) {
+	if m == nil {
+		return
+	}
+	if duration < 0 {
+		duration = 0
+	}
+	m.openingCountdownRemaining = duration
+	clear(m.pending)
+	if duration > 0 {
+		m.addEvent("开场倒计时：确认自己的 ▲ 标识和敌方 ☠ 位置。")
+	}
+}
+
+func (m *OnlineMatch) OpeningCountdownRemaining() time.Duration {
+	if m == nil || m.openingCountdownRemaining <= 0 {
+		return 0
+	}
+	return m.openingCountdownRemaining
+}
+
+func (m *OnlineMatch) inOpeningCountdown() bool {
+	return m != nil && m.openingCountdownRemaining > 0
+}
+
+func (m *OnlineMatch) advanceOpeningCountdown(delta time.Duration) {
+	if !m.inOpeningCountdown() {
+		return
+	}
+	m.openingCountdownRemaining -= delta
+	if m.openingCountdownRemaining <= 0 {
+		m.openingCountdownRemaining = 0
+		m.addEvent("倒计时结束，行动开始。")
+	}
 }
 
 func (m *OnlineMatch) AddPlayer(player OnlinePlayer) error {
@@ -181,7 +225,7 @@ func (m *OnlineMatch) AddPlayer(player OnlinePlayer) error {
 	})
 	occupied[spawn] = true
 	m.ensureComputerOpponents(occupied)
-	m.addEvent(visibleName(player.Nickname) + " joined the match.")
+	m.addEvent(visibleName(player.Nickname) + " 加入对局。")
 	return nil
 }
 
@@ -205,7 +249,7 @@ func (m *OnlineMatch) EliminateDisconnectedPlayer(id string) bool {
 	player.Alive = false
 	player.Health = 0
 	delete(m.pending, id)
-	m.addEvent(fmt.Sprintf("%s disconnected and was eliminated.", player.Nickname))
+	m.addEvent(fmt.Sprintf("%s 断线超时，已被淘汰。", player.Nickname))
 	m.updateOnlineOutcome()
 	return true
 }
@@ -222,7 +266,14 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		delta = 0
 	}
 	m.advanceOnlineTracers(delta)
+	if m.inOpeningCountdown() {
+		m.advanceOpeningCountdown(delta)
+		clear(m.pending)
+		m.tick++
+		return m.Snapshot()
+	}
 	if m.outcome == OutcomeActive {
+		m.elapsed += delta
 		for i := range m.players {
 			advanceWeaponTimers(&m.players[i], delta)
 		}
@@ -252,7 +303,7 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		}
 		if input.Reload {
 			if startReload(player) {
-				m.addEvent(fmt.Sprintf("%s started reloading.", player.Nickname))
+				m.addEvent(fmt.Sprintf("%s 开始装填 Basic Rifle。", player.Nickname))
 			}
 		}
 		if input.Fire {
@@ -296,6 +347,7 @@ func (m *OnlineMatch) Snapshot() OnlineSnapshot {
 		computers[i] = OnlineComputerSnapshot{
 			ID:                computer.ID,
 			Nickname:          computer.Nickname,
+			Behavior:          computer.AIPersonality.String(),
 			Position:          computer.Position,
 			Aim:               computer.Aim,
 			Alive:             computer.Alive,
@@ -308,18 +360,24 @@ func (m *OnlineMatch) Snapshot() OnlineSnapshot {
 			Eliminations:      computer.Eliminations,
 		}
 	}
-	return OnlineSnapshot{
-		Tick:       m.tick,
-		Map:        cloneMap(m.arena),
-		Players:    players,
-		Computers:  computers,
-		Tracers:    cloneTracers(m.tracers),
-		Events:     append([]string(nil), m.events...),
-		Outcome:    m.outcome,
-		WinnerID:   m.winnerID,
-		WinnerName: m.winnerName,
-		Connection: "Connected",
+	snapshot := OnlineSnapshot{
+		Tick:                      m.tick,
+		Map:                       cloneMap(m.arena),
+		Players:                   players,
+		Computers:                 computers,
+		Tracers:                   cloneTracers(m.tracers),
+		Events:                    append([]string(nil), m.events...),
+		Outcome:                   m.outcome,
+		WinnerID:                  m.winnerID,
+		WinnerName:                m.winnerName,
+		Connection:                "Connected",
+		OpeningCountdownRemaining: m.OpeningCountdownRemaining(),
 	}
+	if m.outcome != OutcomeActive {
+		settlement := m.Settlement()
+		snapshot.Settlement = &settlement
+	}
+	return snapshot
 }
 
 func (m *OnlineMatch) playerByID(id string) *Combatant {
@@ -365,6 +423,7 @@ func (m *OnlineMatch) ensureComputerOpponents(occupied map[Position]bool) {
 			AmmoCurrent:       BasicRifleMagazineSize,
 			AmmoMax:           BasicRifleMagazineSize,
 			CooldownRemaining: 3 * time.Second,
+			AIPersonality:     computerPersonalityFor(index),
 		})
 	}
 }
@@ -419,59 +478,15 @@ func (m *OnlineMatch) computerSpawnFor(index int, occupied map[Position]bool) (P
 }
 
 func (m *OnlineMatch) fireOnlineCombatant(shooter *Combatant) ShotResult {
-	result := ShotResult{ShooterID: shooter.ID}
-	if m.outcome != OutcomeActive {
-		result.Reason = "match ended"
-		return result
-	}
-	if !shooter.Alive {
-		result.Reason = "eliminated"
-		return result
-	}
-	if shooter.Reloading {
-		result.Reason = "reloading"
-		return result
-	}
-	if shooter.CooldownRemaining > 0 {
-		result.Reason = "cooldown"
-		return result
-	}
-	if shooter.AmmoCurrent <= 0 {
-		result.Reason = "empty"
-		return result
-	}
-
-	shooter.AmmoCurrent--
-	shooter.CooldownRemaining = BasicRifleCooldown
-	result.Fired = true
-
-	trace := m.traceOnlineShot(shooter.ID, shooter.Position, shooter.Aim)
-	result.Impact = trace.Impact
-	result.Position = trace.Position
-	result.TargetID = trace.TargetID
-	result.Tracer = append([]Position(nil), trace.Cells...)
-
-	if trace.Impact == ShotImpactCombatant {
-		target := m.onlineCombatantByID(trace.TargetID)
-		if target != nil && target.Alive {
-			result.Damage = BasicRifleDamage
-			result.Eliminated = applyDamage(target, BasicRifleDamage)
-			trace.Eliminated = result.Eliminated
-			m.addEvent(fmt.Sprintf("%s hit %s for %d.", shooter.Nickname, target.Nickname, BasicRifleDamage))
-			if result.Eliminated {
-				shooter.Eliminations++
-				m.addEvent(fmt.Sprintf("%s eliminated %s.", shooter.Nickname, target.Nickname))
-			}
-		}
-	} else if trace.Impact == ShotImpactWall || trace.Impact == ShotImpactHalfCover {
-		m.addEvent(fmt.Sprintf("%s shot blocked by %s.", shooter.Nickname, trace.Impact.String()))
-	} else {
-		m.addEvent(fmt.Sprintf("%s fired and missed.", shooter.Nickname))
-	}
-
-	m.addOnlineTracer(trace)
-	m.updateOnlineOutcome()
-	return result
+	return resolveCombatantFire(
+		m.outcome,
+		shooter,
+		m.traceOnlineShot,
+		m.onlineCombatantByID,
+		m.addEvent,
+		m.addOnlineTracer,
+		m.updateOnlineOutcome,
+	)
 }
 
 func (m *OnlineMatch) traceOnlineShot(shooterID string, start Position, direction Direction) shotTrace {
@@ -556,7 +571,7 @@ func (m *OnlineMatch) applyOnlineComputerDecision(computer *Combatant, decision 
 		}
 	case ai.ActionReload:
 		if startReload(computer) {
-			m.addEvent(fmt.Sprintf("%s started reloading.", computer.Nickname))
+			m.addEvent(fmt.Sprintf("%s 开始装填 Basic Rifle。", computer.Nickname))
 		}
 	case ai.ActionMoveTowardCover, ai.ActionReposition:
 		next := positionFromAI(decision.MoveTo)
@@ -617,6 +632,7 @@ func (m *OnlineMatch) onlineAIWorldFor(computer *Combatant) ai.World {
 		},
 		Hostiles:     hostiles,
 		SearchRadius: 5,
+		Personality:  computer.AIPersonality,
 	}
 }
 
@@ -653,7 +669,7 @@ func (m *OnlineMatch) updateOnlineOutcome() {
 		m.outcome = OutcomeFailure
 		m.winnerID = "computers"
 		m.winnerName = "Computer Opponents"
-		m.addEvent("Computer Opponents win. All Players eliminated.")
+		m.addEvent("Computer Opponents 获胜：所有 Players 已被淘汰。")
 		return
 	}
 	if len(m.players) > 1 && alivePlayers == 1 {
@@ -662,7 +678,7 @@ func (m *OnlineMatch) updateOnlineOutcome() {
 			m.outcome = OutcomeVictory
 			m.winnerID = winner.ID
 			m.winnerName = winner.Nickname
-			m.addEvent(fmt.Sprintf("%s wins. Last surviving Player.", winner.Nickname))
+			m.addEvent(fmt.Sprintf("%s 获胜：最后存活的 Player。", winner.Nickname))
 		}
 		return
 	}
@@ -672,9 +688,9 @@ func (m *OnlineMatch) updateOnlineOutcome() {
 		if winner != nil {
 			m.winnerID = winner.ID
 			m.winnerName = winner.Nickname
-			m.addEvent(fmt.Sprintf("%s wins. All Computer Opponents eliminated.", winner.Nickname))
+			m.addEvent(fmt.Sprintf("%s 获胜：所有 Computer Opponents 已被淘汰。", winner.Nickname))
 		} else {
-			m.addEvent("Players win. All Computer Opponents eliminated.")
+			m.addEvent("Players 获胜：所有 Computer Opponents 已被淘汰。")
 		}
 	}
 }

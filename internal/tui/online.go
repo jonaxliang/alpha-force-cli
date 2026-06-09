@@ -17,8 +17,15 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.closeOnline()
 		m.screen = screenMenu
-		m.status = "Closed online room and returned to main menu."
+		m.status = "已关闭在线房间并返回主菜单。"
 		return m, nil
+	}
+	if m.onlineSnapshot != nil && m.onlineSnapshot.OpeningCountdownRemaining > 0 {
+		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+		return m, nil
+	}
+
+	switch msg.String() {
 	case "w":
 		m.sendOnlineInput(inputWithMove(game.DirectionNorth))
 	case "a":
@@ -43,29 +50,35 @@ func (m *Model) sendOnlineInput(input game.OnlineInput) {
 	input.PlayerID = m.onlineLocalID
 	if m.lobbyRole == lobbyRoleHost && m.host != nil {
 		m.host.SubmitInput(input)
-		m.status = "Input sent to Host simulation."
+		m.status = "输入已提交到 Host 模拟。"
 		return
 	}
 	if m.lobbyRole == lobbyRoleClient && m.client != nil {
 		if err := m.client.SendInput(input); err != nil {
-			m.status = "Could not send input: " + err.Error()
+			m.status = "输入发送失败：" + err.Error() + "。请检查连接状态。"
 			return
 		}
-		m.status = "Input sent to Host."
+		m.status = "输入已发送给 Host。"
 		return
 	}
-	m.status = "Online connection is not ready."
+	m.status = "Online 连接尚未就绪。"
 }
 
 func (m Model) onlineView() string {
 	if m.onlineSnapshot == nil {
-		return "Online Room Mode\n\nWaiting for Host snapshot..."
+		return "Online Room Mode\n\n正在等待 Host snapshot..."
 	}
 
-	mapLines := renderOnlineMap(*m.onlineSnapshot)
+	mapLines := renderOnlineMapForWidth(*m.onlineSnapshot, m.onlineLocalID, m.useCompactMatchMap())
 	panelLines := m.renderOnlineStatusPanel()
 
 	var b strings.Builder
+	if local := m.localOnlinePlayer(); local != nil {
+		if banner := openingCountdownBanner("Online", localIdentityText(local.Nickname), m.onlineSnapshot.OpeningCountdownRemaining); banner != "" {
+			b.WriteString(banner)
+			b.WriteByte('\n')
+		}
+	}
 	b.WriteString(dashboardMapTitleStyle.Render("MAP / 地图"))
 	b.WriteString("  ")
 	b.WriteString(hudMutedStyle.Render("Online Room Mode"))
@@ -77,6 +90,8 @@ func (m Model) onlineView() string {
 	for i := 0; i < lineCount; i++ {
 		if i < len(mapLines) {
 			b.WriteString(mapLines[i])
+		} else if m.useCompactMatchMap() {
+			b.WriteString(compactTacticalMapBlank(m.onlineSnapshot.Map.Width))
 		} else {
 			b.WriteString(tacticalMapBlank(m.onlineSnapshot.Map.Width))
 		}
@@ -89,9 +104,14 @@ func (m Model) onlineView() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func renderOnlineMap(snapshot game.OnlineSnapshot) []string {
+func renderOnlineMap(snapshot game.OnlineSnapshot, localID string) []string {
+	return renderOnlineMapForWidth(snapshot, localID, false)
+}
+
+func renderOnlineMapForWidth(snapshot game.OnlineSnapshot, localID string, compact bool) []string {
 	arena := snapshot.Map
 	units := make([]tacticalUnit, 0, len(snapshot.Players)+len(snapshot.Computers))
+	localEliminated := false
 	for _, computer := range snapshot.Computers {
 		units = append(units, tacticalUnit{
 			Position: computer.Position,
@@ -102,7 +122,10 @@ func renderOnlineMap(snapshot game.OnlineSnapshot) []string {
 	}
 	for _, player := range snapshot.Players {
 		kind := tacticalUnitPlayer
-		if player.IsHost || player.ID == "host" {
+		if player.ID == localID {
+			kind = tacticalUnitLocal
+			localEliminated = !player.Alive
+		} else if localID == "" && (player.IsHost || player.ID == "host") {
 			kind = tacticalUnitHost
 		}
 		units = append(units, tacticalUnit{
@@ -112,7 +135,16 @@ func renderOnlineMap(snapshot game.OnlineSnapshot) []string {
 			Alive:    player.Alive,
 		})
 	}
-	return renderTacticalMap(arena, snapshot.Tracers, units)
+	if localEliminated {
+		if compact {
+			return renderCompactTacticalMapWithAlertOverlay(arena, snapshot.Tracers, units, localEliminatedMapText())
+		}
+		return renderTacticalMapWithAlertOverlay(arena, snapshot.Tracers, units, localEliminatedMapText())
+	}
+	if compact {
+		return renderCompactTacticalMapWithOverlay(arena, snapshot.Tracers, units, openingCountdownMapText(snapshot.OpeningCountdownRemaining))
+	}
+	return renderTacticalMapWithOverlay(arena, snapshot.Tracers, units, openingCountdownMapText(snapshot.OpeningCountdownRemaining))
 }
 
 func (m Model) renderOnlineStatusPanel() []string {
@@ -122,18 +154,19 @@ func (m Model) renderOnlineStatusPanel() []string {
 	if connection == "" {
 		connection = "Connected"
 	}
+	connection = connectionText(connection)
 
 	lines := []string{dashboardPlayerTitleStyle.Render("PLAYER / 本地状态")}
 	if banner := onlineOutcomeBanner(*snapshot, m.onlineLocalID); banner != "" {
 		lines = append(lines, hudBadStyle.Render(banner))
 	}
 	lines = append(lines,
-		"Connection: "+connection,
+		"连接状态: "+connection,
 		fmt.Sprintf("Tick: %d  Players: %d/%d  AI: %d/%d", snapshot.Tick, len(snapshot.Players), game.MaxOnlinePlayers, onlineAliveComputers(snapshot.Computers), len(snapshot.Computers)),
 		fmt.Sprintf("Surviving Players: %d  对局结果: %s", onlineAlivePlayers(snapshot.Players), snapshot.Outcome.String()),
 	)
 	if snapshot.WinnerName != "" {
-		lines = append(lines, hudWarnStyle.Render("Winner: "+snapshot.WinnerName))
+		lines = append(lines, hudWarnStyle.Render("获胜者: "+snapshot.WinnerName))
 	}
 	if local != nil {
 		lines = append(lines,
@@ -141,6 +174,9 @@ func (m Model) renderOnlineStatusPanel() []string {
 			hudLabelStyle.Render("Local: ")+local.Nickname,
 			fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 		)
+		if snapshot.OpeningCountdownRemaining > 0 {
+			lines = append(lines, hudWarnStyle.Render(openingCountdownPanelText(local.Nickname, snapshot.OpeningCountdownRemaining)))
+		}
 		if !local.Alive {
 			lines = append(lines, hudBadStyle.Render("你已被淘汰，等待本局结束。按 Esc 离开房间，按 Ctrl+C 退出。"))
 		}
@@ -151,12 +187,23 @@ func (m Model) renderOnlineStatusPanel() []string {
 			fmt.Sprintf("%s  Aim: %s  淘汰数: %d", onlineReloadLine(*local), local.Aim.String(), local.Eliminations),
 		)
 	}
+	unitLegend := "图例: ▲ 你 | ● 其他 Player/Host | ☠ Computer Opponent"
+	tileLegend := "█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"
+	if m.useCompactMatchMap() {
+		unitLegend = "图例: ▲你 ●Player ☠AI"
+		tileLegend = "█墙 ▰掩体 ×轨迹 !命中 K击杀 #阻挡"
+	}
 	lines = append(lines,
 		"",
 		hudLabelStyle.Render("Players: ")+onlinePlayerSummary(snapshot.Players, m.onlineLocalID),
 		fmt.Sprintf("AI: %d/%d  %s", onlineAliveComputers(snapshot.Computers), len(snapshot.Computers), onlineComputerSummary(snapshot.Computers)),
-		hudMutedStyle.Render("图例: ▲ Host Player | ● 其他 Player | ▵ Computer Opponent"),
-		hudMutedStyle.Render("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"),
+		hudMutedStyle.Render(unitLegend),
+		hudMutedStyle.Render(tileLegend),
+	)
+	if snapshot.Settlement != nil {
+		lines = append(lines, settlementLines(*snapshot.Settlement, m.onlineLocalID)...)
+	}
+	lines = append(lines,
 		"",
 		dashboardCombatTitleStyle.Render("COMBAT / 战斗反馈")+"  "+onlineCombatSummary(snapshot.Events, local),
 		dashboardEventsTitleStyle.Render("EVENTS / 事件日志"),
@@ -211,12 +258,19 @@ func inputWithAim(direction game.Direction) game.OnlineInput {
 
 func onlineReloadLine(local game.OnlinePlayerSnapshot) string {
 	if local.Reloading {
-		return fmt.Sprintf("Reloading: %.1fs", local.ReloadRemaining.Seconds())
+		return fmt.Sprintf("装弹中: %.1fs", local.ReloadRemaining.Seconds())
 	}
 	if local.CooldownRemaining > 0 {
-		return fmt.Sprintf("Reloading: Ready, cooldown %.1fs", local.CooldownRemaining.Seconds())
+		return fmt.Sprintf("装弹: 就绪，冷却 %.1fs", local.CooldownRemaining.Seconds())
 	}
-	return "Reloading: Ready"
+	return "装弹: 就绪"
+}
+
+func connectionText(connection string) string {
+	if strings.EqualFold(connection, "connected") {
+		return "已连接"
+	}
+	return connection
 }
 
 func onlineAlivePlayers(players []game.OnlinePlayerSnapshot) int {
@@ -243,36 +297,54 @@ func onlinePlayerSummary(players []game.OnlinePlayerSnapshot, localID string) st
 	if len(players) == 0 {
 		return "none"
 	}
-	parts := make([]string, 0, minInt(len(players), 4))
-	for i, player := range players {
-		if i >= 4 {
-			parts = append(parts, fmt.Sprintf("+%d more", len(players)-i))
-			break
+	parts := make([]string, 0, 2)
+	displayed := 0
+	if localID != "" {
+		for _, player := range players {
+			if player.ID == localID {
+				parts = append(parts, onlinePlayerSummaryPart(player, localID))
+				displayed++
+				break
+			}
 		}
-		marker := " "
-		if player.ID == localID {
-			marker = "*"
-		}
-		state := "up"
-		if player.Disconnected {
-			state = "disc"
-		}
-		if !player.Alive {
-			state = "down"
-		}
-		role := "P"
-		if player.IsHost {
-			role = "HOST"
-		}
-		parts = append(parts, fmt.Sprintf("%s %s[%s] %dHP %s", marker, player.Nickname, role, player.Health, state))
+	}
+	if displayed == 0 {
+		parts = append(parts, onlinePlayerSummaryPart(players[0], localID))
+		displayed = 1
+	}
+	if remaining := len(players) - displayed; remaining > 0 {
+		parts = append(parts, fmt.Sprintf("+%d more", remaining))
 	}
 	return strings.Join(parts, " | ")
+}
+
+func onlinePlayerSummaryPart(player game.OnlinePlayerSnapshot, localID string) string {
+	marker := " "
+	if player.ID == localID {
+		marker = "*"
+	}
+	state := "up"
+	if player.Disconnected {
+		state = "disc"
+	}
+	if !player.Alive {
+		state = "down"
+	}
+	role := "P"
+	if player.IsHost {
+		role = "HOST"
+	}
+	return fmt.Sprintf("%s %s[%s] %dHP %s", marker, player.Nickname, role, player.Health, state)
 }
 
 func onlineComputerSummary(computers []game.OnlineComputerSnapshot) string {
 	for _, computer := range computers {
 		if computer.Alive {
-			return fmt.Sprintf("%s %dHP", computer.Nickname, computer.Health)
+			behavior := computer.Behavior
+			if behavior == "" {
+				behavior = "均衡"
+			}
+			return fmt.Sprintf("%s[%s] %dHP", computer.Nickname, behavior, computer.Health)
 		}
 	}
 	if len(computers) > 0 {

@@ -65,7 +65,7 @@ func TestAcceptanceSoloFlowCoversMovementCombatReloadEliminationAndVictory(t *te
 	if got := match.LocalPlayer().Eliminations; got != 2 {
 		t.Fatalf("local eliminations = %d, want 2", got)
 	}
-	if !containsEvent(match.Events(), "Mission complete. All opponents eliminated.") {
+	if !containsEvent(match.Events(), "胜利：所有 Computer Opponents 已被淘汰。") {
 		t.Fatalf("events missing victory log: %+v", match.Events())
 	}
 }

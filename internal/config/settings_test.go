@@ -48,7 +48,7 @@ func TestLoadUsesDefaultsWhenSettingsFileDoesNotExist(t *testing.T) {
 	}
 }
 
-func TestLoadAppConfigReadsEmbeddedConfYAML(t *testing.T) {
+func TestLoadAppConfigReadsEmbeddedDefaultsYAML(t *testing.T) {
 	cfg, err := LoadAppConfig()
 	if err != nil {
 		t.Fatalf("LoadAppConfig returned error: %v", err)

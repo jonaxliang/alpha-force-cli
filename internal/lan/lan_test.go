@@ -79,6 +79,7 @@ func TestProtocolRoundTripInputAndSnapshot(t *testing.T) {
 			Computers: []game.OnlineComputerSnapshot{{
 				ID:          "cpu-1",
 				Nickname:    "AI-1",
+				Behavior:    "突击",
 				Position:    game.Position{X: 6, Y: 3},
 				Aim:         game.DirectionWest,
 				Alive:       true,
@@ -91,8 +92,20 @@ func TestProtocolRoundTripInputAndSnapshot(t *testing.T) {
 				Impact:         game.ShotImpactCombatant,
 				ImpactPosition: game.Position{X: 6, Y: 3},
 			}},
-			Events:  []string{"Guest hit AI-1 for 25."},
+			Events:  []string{"Guest 命中 AI-1，造成 25 伤害。"},
 			Outcome: game.OutcomeActive,
+			Settlement: &game.MatchSettlement{
+				Outcome:    game.OutcomeVictory,
+				WinnerID:   "guest",
+				WinnerName: "Guest",
+				Players: []game.CombatantSettlement{{
+					ID:          "guest",
+					Nickname:    "Guest",
+					ShotsFired:  1,
+					Hits:        1,
+					DamageDealt: 25,
+				}},
+			},
 		},
 	}
 	snapshotData, err := encodeMessage(snapshotMessage)
@@ -112,14 +125,39 @@ func TestProtocolRoundTripInputAndSnapshot(t *testing.T) {
 	if decodedSnapshot.Snapshot.Players[0].AmmoCurrent != 7 || decodedSnapshot.Snapshot.Players[0].Eliminations != 1 {
 		t.Fatalf("snapshot player combat stats did not round trip: %+v", decodedSnapshot.Snapshot.Players[0])
 	}
-	if len(decodedSnapshot.Snapshot.Computers) != 1 || decodedSnapshot.Snapshot.Computers[0].ID != "cpu-1" {
+	if len(decodedSnapshot.Snapshot.Computers) != 1 || decodedSnapshot.Snapshot.Computers[0].ID != "cpu-1" || decodedSnapshot.Snapshot.Computers[0].Behavior != "突击" {
 		t.Fatalf("snapshot computers did not round trip: %+v", decodedSnapshot.Snapshot.Computers)
+	}
+	if decodedSnapshot.Snapshot.Settlement == nil || decodedSnapshot.Snapshot.Settlement.WinnerName != "Guest" {
+		t.Fatalf("snapshot settlement did not round trip: %+v", decodedSnapshot.Snapshot.Settlement)
 	}
 	if len(decodedSnapshot.Snapshot.Tracers) != 1 || len(decodedSnapshot.Snapshot.Events) != 1 {
 		t.Fatalf("snapshot tracers/events did not round trip: %+v", decodedSnapshot.Snapshot)
 	}
 	if decodedSnapshot.Snapshot.Tracers[0].Impact != game.ShotImpactCombatant || decodedSnapshot.Snapshot.Tracers[0].ImpactPosition != (game.Position{X: 6, Y: 3}) {
 		t.Fatalf("snapshot tracer impact did not round trip: %+v", decodedSnapshot.Snapshot.Tracers[0])
+	}
+}
+
+func TestCloneSnapshotPreservesTracerElimination(t *testing.T) {
+	snapshot := &game.OnlineSnapshot{
+		Tracers: []game.Tracer{{
+			Cells:          []game.Position{{X: 1, Y: 1}},
+			Impact:         game.ShotImpactCombatant,
+			ImpactPosition: game.Position{X: 1, Y: 1},
+			Eliminated:     true,
+		}},
+	}
+
+	cloned := cloneSnapshot(snapshot)
+	if cloned == nil {
+		t.Fatal("cloneSnapshot returned nil")
+	}
+	if len(cloned.Tracers) != 1 {
+		t.Fatalf("cloned tracers = %d, want 1", len(cloned.Tracers))
+	}
+	if !cloned.Tracers[0].Eliminated {
+		t.Fatal("cloned tracer should preserve eliminated impact")
 	}
 }
 
@@ -242,6 +280,7 @@ func TestHostBroadcastsSnapshotAfterClientInput(t *testing.T) {
 		t.Fatalf("host Start() error = %v", err)
 	}
 	waitForStarted(t, client.Events())
+	fastForwardHostOpeningCountdown(t, host)
 
 	east := game.DirectionEast
 	if err := client.SendInput(game.OnlineInput{Move: &east, Aim: &east}); err != nil {
@@ -369,7 +408,7 @@ func TestHostEliminatesDisconnectedPlayerAfterGraceDeadline(t *testing.T) {
 	if player.Alive || player.Health != 0 {
 		t.Fatalf("player after disconnect deadline = %+v, want eliminated", player)
 	}
-	if !containsEvent(snapshot.Events, "Guest disconnected and was eliminated.") {
+	if !containsEvent(snapshot.Events, "Guest 断线超时，已被淘汰。") {
 		t.Fatalf("snapshot events missing disconnect elimination: %+v", snapshot.Events)
 	}
 }
@@ -395,6 +434,7 @@ func TestAcceptanceTwoPlayerLANFlowCompletesMatchWithCombatReloadAndVictory(t *t
 	if len(start.Computers) < 2 {
 		t.Fatalf("snapshot computers = %d, want computer opponents in LAN flow", len(start.Computers))
 	}
+	fastForwardHostOpeningCountdown(t, host)
 
 	south := game.DirectionSouth
 	if err := client.SendInput(game.OnlineInput{Move: &south, Aim: &south}); err != nil {
@@ -434,8 +474,11 @@ func TestAcceptanceTwoPlayerLANFlowCompletesMatchWithCombatReloadAndVictory(t *t
 	if victory.WinnerID != "host" || victory.WinnerName != "Host" {
 		t.Fatalf("winner = %q/%q, want Host player", victory.WinnerID, victory.WinnerName)
 	}
-	if len(victory.Events) == 0 || !containsEvent(victory.Events, "Host eliminated Guest.") {
+	if len(victory.Events) == 0 || !containsEvent(victory.Events, "Host 淘汰 Guest。") {
 		t.Fatalf("victory snapshot missing elimination event log: %+v", victory.Events)
+	}
+	if victory.Settlement == nil || victory.Settlement.WinnerName != "Host" {
+		t.Fatalf("victory snapshot missing settlement: %+v", victory.Settlement)
 	}
 	if len(victory.Tracers) == 0 {
 		t.Fatalf("victory snapshot missing shot tracer")
@@ -458,6 +501,21 @@ func waitForPlayers(t *testing.T, events <-chan Event, count int) LobbyState {
 			t.Fatalf("timed out waiting for %d players", count)
 		}
 	}
+}
+
+func fastForwardHostOpeningCountdown(t *testing.T, host *Host) {
+	t.Helper()
+	host.mu.Lock()
+	if host.match == nil {
+		host.mu.Unlock()
+		t.Fatal("host match is not started")
+	}
+	snapshot := host.match.Tick(game.OpeningCountdownDuration)
+	clients := host.clientListLocked()
+	host.mu.Unlock()
+
+	host.emitSnapshot(&snapshot)
+	host.broadcastSnapshotTo(clients, &snapshot)
 }
 
 func waitForPlayerMoved(t *testing.T, events <-chan Event, playerID string, want game.Position) game.OnlineSnapshot {
@@ -644,7 +702,7 @@ func waitForPlayerEliminatedByDisconnect(t *testing.T, events <-chan Event, play
 				continue
 			}
 			player := playerSnapshot(t, *event.Snapshot, playerID)
-			if !player.Alive && containsEvent(event.Snapshot.Events, "Guest disconnected and was eliminated.") {
+			if !player.Alive && containsEvent(event.Snapshot.Events, "Guest 断线超时，已被淘汰。") {
 				return *event.Snapshot
 			}
 		case <-deadline:

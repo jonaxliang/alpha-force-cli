@@ -106,7 +106,7 @@ Online Room Mode 面向 LAN 直连。公开匹配、中继服务器、NAT 穿透
 - `internal/game`：确定性对局状态、tick 循环、地图、战斗、胜利规则。
 - `internal/ai`：Cover AI 决策。
 - `internal/tui`：Bubble Tea 模型、视图、输入翻译、HUD 渲染。
-- `internal/net`：LAN Host/客户端协议和连接生命周期。
+- `internal/lan`：LAN Host/客户端协议和连接生命周期。
 
 模拟应接受显式输入命令，并输出状态快照/事件。TUI 和网络层应将用户输入或线路消息翻译为这些模拟输入，而不是内嵌游戏规则。
 

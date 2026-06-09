@@ -146,6 +146,60 @@ func TestDecideRepositionsWhenNoClearShotAndNoUsefulCover(t *testing.T) {
 	}
 }
 
+func TestCautiousPersonalityKeepsDistanceBeforeTakingExposedClearShot(t *testing.T) {
+	world := testWorld([]string{
+		"########",
+		"#......#",
+		"########",
+	}, ai.Position{X: 5, Y: 1})
+	world.Personality = ai.PersonalityCautious
+	world.Hostiles = []ai.Combatant{{ID: "player", Position: ai.Position{X: 1, Y: 1}, Alive: true}}
+
+	decision := ai.Decide(world)
+
+	if decision.Action != ai.ActionReposition {
+		t.Fatalf("cautious action = %v, want distance-preserving reposition before exposed shot; decision: %+v", decision.Action, decision)
+	}
+	if decision.MoveTo != (ai.Position{X: 6, Y: 1}) {
+		t.Fatalf("cautious move = %+v, want one step away from target", decision.MoveTo)
+	}
+}
+
+func TestAggressivePersonalityRepositionsInsteadOfSeekingCoverWhenBlocked(t *testing.T) {
+	world := testWorld([]string{
+		"#######",
+		"#..#..#",
+		"#..+..#",
+		"#.....#",
+		"#######",
+	}, ai.Position{X: 5, Y: 1})
+	world.Personality = ai.PersonalityAggressive
+	world.Hostiles = []ai.Combatant{{ID: "player", Position: ai.Position{X: 1, Y: 1}, Alive: true}}
+
+	decision := ai.Decide(world)
+
+	if decision.Action != ai.ActionReposition {
+		t.Fatalf("aggressive action = %v, want flanking reposition over cover; decision: %+v", decision.Action, decision)
+	}
+}
+
+func TestDefenderPersonalityStillRepositionsWhenNoUsefulCoverExists(t *testing.T) {
+	world := testWorld([]string{
+		"#######",
+		"#..#..#",
+		"#.....#",
+		"#######",
+	}, ai.Position{X: 5, Y: 1})
+	world.Personality = ai.PersonalityDefender
+	world.Hostiles = []ai.Combatant{{ID: "player", Position: ai.Position{X: 1, Y: 1}, Alive: true}}
+
+	decision := ai.Decide(world)
+
+	if decision.Action != ai.ActionReposition {
+		t.Fatalf("defender action = %v, want fallback reposition when no useful cover exists; decision: %+v", decision.Action, decision)
+	}
+}
+
 func TestDecideRepositionAvoidsCrowdingFriendlyOccupiedTiles(t *testing.T) {
 	world := testWorld([]string{
 		"#########",

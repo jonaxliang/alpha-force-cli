@@ -125,6 +125,62 @@ func TestSoloMatchCreatesPresetMapAndOpponents(t *testing.T) {
 	}
 }
 
+func TestSoloOpeningCountdownFreezesLocalInputsAndComputerOpponents(t *testing.T) {
+	match := game.NewMatch(testArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 4, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+	match.StartOpeningCountdown(game.OpeningCountdownDuration)
+
+	startLocal := match.LocalPlayer()
+	startOpponents := match.ComputerOpponents()
+	if got := match.OpeningCountdownRemaining(); got != game.OpeningCountdownDuration {
+		t.Fatalf("opening countdown = %s, want %s", got, game.OpeningCountdownDuration)
+	}
+
+	if moved := match.MoveLocal(game.DirectionEast); moved {
+		t.Fatalf("local movement should be frozen during opening countdown")
+	}
+	match.RotateLocalAim(1)
+	match.SetLocalAim(game.DirectionEast)
+	if result := match.FireLocal(); result.Fired || result.Reason != "opening countdown" {
+		t.Fatalf("fire during opening countdown = %+v, want blocked by countdown", result)
+	}
+	if reloading := match.ReloadLocal(); reloading {
+		t.Fatalf("reload should be frozen during opening countdown")
+	}
+	if local := match.LocalPlayer(); local.Position != startLocal.Position || local.Aim != startLocal.Aim || local.AmmoCurrent != startLocal.AmmoCurrent {
+		t.Fatalf("local changed during opening countdown: start %+v got %+v", startLocal, local)
+	}
+
+	match.Tick(3 * time.Second)
+	if got := match.OpeningCountdownRemaining(); got != 2*time.Second {
+		t.Fatalf("opening countdown after 3s = %s, want 2s", got)
+	}
+	if local := match.LocalPlayer(); local.Health != startLocal.Health {
+		t.Fatalf("local health changed during opening countdown: %d", local.Health)
+	}
+	for i, opponent := range match.ComputerOpponents() {
+		if opponent.Position != startOpponents[i].Position || opponent.AmmoCurrent != startOpponents[i].AmmoCurrent {
+			t.Fatalf("opponent %d changed during opening countdown: start %+v got %+v", i, startOpponents[i], opponent)
+		}
+	}
+
+	match.Tick(2 * time.Second)
+	if got := match.OpeningCountdownRemaining(); got != 0 {
+		t.Fatalf("opening countdown after full duration = %s, want 0", got)
+	}
+	match.SetLocalAim(game.DirectionEast)
+	if result := match.FireLocal(); !result.Fired {
+		t.Fatalf("fire after opening countdown should be allowed: %+v", result)
+	}
+}
+
 func TestMatchOpponentCountFollowsV1Bounds(t *testing.T) {
 	arena := game.Map{
 		Width:      3,
@@ -210,6 +266,42 @@ func TestOnlineMatchComputerOpponentCountFollowsPlayerCountBounds(t *testing.T) 
 	}
 }
 
+func TestOnlineOpeningCountdownBroadcastsRemainingTimeAndIgnoresInput(t *testing.T) {
+	arena := onlineCombatArena()
+	match, err := game.NewOnlineMatch(arena, []game.OnlinePlayer{
+		{ID: "host", Nickname: "Host"},
+		{ID: "p1", Nickname: "Guest"},
+	})
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+	match.StartOpeningCountdown(game.OpeningCountdownDuration)
+
+	start := match.Snapshot()
+	hostStart := onlinePlayerSnapshot(t, start, "host")
+	if got := start.OpeningCountdownRemaining; got != game.OpeningCountdownDuration {
+		t.Fatalf("snapshot opening countdown = %s, want %s", got, game.OpeningCountdownDuration)
+	}
+
+	east := game.DirectionEast
+	match.ApplyInput(game.OnlineInput{PlayerID: "host", Move: &east, Aim: &east, Fire: true})
+	snapshot := match.Tick(time.Second)
+	host := onlinePlayerSnapshot(t, snapshot, "host")
+	if host.Position != hostStart.Position || host.Aim != hostStart.Aim || host.AmmoCurrent != hostStart.AmmoCurrent {
+		t.Fatalf("host changed during opening countdown: start %+v got %+v", hostStart, host)
+	}
+	if got := snapshot.OpeningCountdownRemaining; got != 4*time.Second {
+		t.Fatalf("snapshot opening countdown after 1s = %s, want 4s", got)
+	}
+
+	match.Tick(4 * time.Second)
+	match.ApplyInput(game.OnlineInput{PlayerID: "host", Move: &east, Aim: &east})
+	snapshot = match.Tick()
+	if got := onlinePlayerPosition(t, snapshot, "host"); got == hostStart.Position {
+		t.Fatalf("host did not move after opening countdown ended; position = %+v", got)
+	}
+}
+
 func TestOnlineMatchUsesAIComputerOpponentNames(t *testing.T) {
 	match, err := game.NewOnlineMatch(onlineCombatArena(), []game.OnlinePlayer{{ID: "host", Nickname: "Host"}})
 	if err != nil {
@@ -222,6 +314,28 @@ func TestOnlineMatchUsesAIComputerOpponentNames(t *testing.T) {
 	}
 	if got := snapshot.Computers[0].Nickname; got != "AI-1" {
 		t.Fatalf("computer opponent nickname = %q, want AI-1", got)
+	}
+}
+
+func TestComputerOpponentsHaveDistinctBehaviorTypesInSnapshots(t *testing.T) {
+	match, err := game.NewOnlineMatch(onlineCombatArena(), []game.OnlinePlayer{
+		{ID: "host", Nickname: "Host"},
+		{ID: "p1", Nickname: "Guest"},
+	})
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+
+	snapshot := match.Snapshot()
+	seen := map[string]bool{}
+	for _, computer := range snapshot.Computers {
+		if computer.Behavior == "" {
+			t.Fatalf("computer snapshot missing behavior type: %+v", computer)
+		}
+		seen[computer.Behavior] = true
+	}
+	if len(seen) < 3 {
+		t.Fatalf("computer behavior types = %+v, want at least 3 distinct types", seen)
 	}
 }
 
@@ -333,7 +447,7 @@ func TestOnlineMatchHostResolvesPlayerFireHealthEliminationTracerAndVictory(t *t
 	if len(snapshot.Tracers) != 1 || len(snapshot.Tracers[0].Cells) == 0 {
 		t.Fatalf("snapshot should broadcast a shot tracer: %+v", snapshot.Tracers)
 	}
-	if !containsEvent(snapshot.Events, "Host hit Guest for 25.") {
+	if !containsEvent(snapshot.Events, "Host 命中 Guest，造成 25 伤害。") {
 		t.Fatalf("snapshot events missing hit log: %+v", snapshot.Events)
 	}
 
@@ -720,6 +834,72 @@ func TestShotTracerIncludesImpactFeedback(t *testing.T) {
 	}
 }
 
+func TestCombatEventsUseChineseActionableCopy(t *testing.T) {
+	match := game.NewMatch(testArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+	match.SetLocalAim(game.DirectionEast)
+
+	match.FireLocal()
+	if !containsEvent(match.Events(), "Ace 命中 AI-1，造成 25 伤害。") {
+		t.Fatalf("events missing Chinese hit copy: %+v", match.Events())
+	}
+
+	for i := 0; i < 3; i++ {
+		match.Tick(game.BasicRifleCooldown)
+		match.FireLocal()
+	}
+	if !containsEvent(match.Events(), "Ace 淘汰 AI-1。") {
+		t.Fatalf("events missing Chinese elimination copy: %+v", match.Events())
+	}
+}
+
+func TestSoloSettlementTracksPostMatchStats(t *testing.T) {
+	match := game.NewMatch(testArena(
+		[]string{
+			"########",
+			"#......#",
+			"########",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+	match.SetLocalAim(game.DirectionEast)
+
+	for match.Outcome() == game.OutcomeActive {
+		result := match.FireLocal()
+		if !result.Fired {
+			t.Fatalf("settlement flow shot did not fire: %+v", result)
+		}
+		if match.Outcome() == game.OutcomeActive {
+			match.Tick(game.BasicRifleCooldown)
+		}
+	}
+
+	settlement := match.Settlement()
+	if settlement.Outcome != game.OutcomeVictory {
+		t.Fatalf("settlement outcome = %s, want victory", settlement.Outcome)
+	}
+	if settlement.WinnerName != "Ace" {
+		t.Fatalf("settlement winner = %q, want Ace", settlement.WinnerName)
+	}
+	if settlement.Local.ShotsFired != 8 || settlement.Local.Hits != 8 || settlement.Local.DamageDealt != 200 || settlement.Local.Eliminations != 2 {
+		t.Fatalf("local settlement stats = %+v, want 8 shots, 8 hits, 200 damage, 2 eliminations", settlement.Local)
+	}
+	if settlement.Duration <= 0 {
+		t.Fatalf("settlement duration = %s, want positive match time", settlement.Duration)
+	}
+	if len(settlement.Computers) != 2 {
+		t.Fatalf("settlement computers = %d, want 2", len(settlement.Computers))
+	}
+}
+
 func TestOnlineShotTracerIncludesImpactFeedback(t *testing.T) {
 	match, err := game.NewOnlineMatch(onlineCombatArena(), []game.OnlinePlayer{
 		{ID: "host", Nickname: "Host"},
@@ -747,6 +927,34 @@ func TestOnlineShotTracerIncludesImpactFeedback(t *testing.T) {
 	}
 	if !snapshot.Tracers[0].Eliminated {
 		t.Fatalf("lethal snapshot tracer should be marked eliminated: %+v", snapshot.Tracers[0])
+	}
+}
+
+func TestOnlineSnapshotIncludesSettlementAfterOutcome(t *testing.T) {
+	match, err := game.NewOnlineMatch(onlineCombatArena(), []game.OnlinePlayer{
+		{ID: "host", Nickname: "Host"},
+		{ID: "p1", Nickname: "Guest"},
+	})
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+
+	east := game.DirectionEast
+	var snapshot game.OnlineSnapshot
+	for i := 0; i < game.StartingHealth/game.BasicRifleDamage; i++ {
+		match.ApplyInput(game.OnlineInput{PlayerID: "host", Aim: &east, Fire: true})
+		snapshot = match.Tick(game.BasicRifleCooldown)
+	}
+
+	if snapshot.Settlement == nil {
+		t.Fatalf("ended online snapshot missing settlement: %+v", snapshot)
+	}
+	if snapshot.Settlement.WinnerName != "Host" {
+		t.Fatalf("settlement winner = %q, want Host", snapshot.Settlement.WinnerName)
+	}
+	host := settlementCombatant(t, snapshot.Settlement.Players, "host")
+	if host.ShotsFired != 4 || host.Hits != 4 || host.DamageDealt != 100 || host.Eliminations != 1 {
+		t.Fatalf("host settlement stats = %+v, want lethal PvP stats", host)
 	}
 }
 
@@ -801,6 +1009,17 @@ func containsEvent(events []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func settlementCombatant(t *testing.T, combatants []game.CombatantSettlement, id string) game.CombatantSettlement {
+	t.Helper()
+	for _, combatant := range combatants {
+		if combatant.ID == id {
+			return combatant
+		}
+	}
+	t.Fatalf("settlement missing combatant %q: %+v", id, combatants)
+	return game.CombatantSettlement{}
 }
 
 func onlineCombatArena() game.Map {

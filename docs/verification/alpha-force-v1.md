@@ -5,7 +5,7 @@
 使用以下命令运行可落地的自动化验收覆盖：
 
 ```sh
-go test ./internal/game ./internal/ai ./internal/net ./internal/tui
+go test ./internal/game ./internal/ai ./internal/lan ./internal/tui
 ```
 
 自动化检查包括：

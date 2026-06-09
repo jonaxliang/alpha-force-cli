@@ -51,6 +51,31 @@ type Combatant struct {
 	CanFireAfterTimers bool
 }
 
+type Personality int
+
+const (
+	PersonalityBalanced Personality = iota
+	PersonalityAggressive
+	PersonalityFlanker
+	PersonalityDefender
+	PersonalityCautious
+)
+
+func (p Personality) String() string {
+	switch p {
+	case PersonalityAggressive:
+		return "突击"
+	case PersonalityFlanker:
+		return "绕侧"
+	case PersonalityDefender:
+		return "守点"
+	case PersonalityCautious:
+		return "谨慎"
+	default:
+		return "均衡"
+	}
+}
+
 type World struct {
 	Width        int
 	Height       int
@@ -59,6 +84,7 @@ type World struct {
 	Hostiles     []Combatant
 	Occupied     map[Position]string
 	SearchRadius int
+	Personality  Personality
 }
 
 type Decision struct {
@@ -107,11 +133,44 @@ func Decide(world World) Decision {
 		return decision
 	}
 
+	personality := world.Personality
+	if self.CanFireAfterTimers && personality == PersonalityCautious && !IsProtectedByHalfCover(world, target, self.Position) {
+		if step, ok := retreatStep(world, target); ok {
+			decision.Action = ActionReposition
+			decision.MoveTo = step
+			return decision
+		}
+	}
+
 	if self.CanFireAfterTimers {
 		if aim, ok := ClearShotDirection(world, self.Position, target); ok {
 			decision.Action = ActionFire
 			decision.Aim = aim
 			return decision
+		}
+	}
+
+	switch personality {
+	case PersonalityAggressive:
+		if step, ok := repositionStep(world, target); ok {
+			decision.Action = ActionReposition
+			decision.MoveTo = step
+			return decision
+		}
+	case PersonalityFlanker:
+		if step, ok := flankStep(world, target); ok {
+			decision.Action = ActionReposition
+			decision.MoveTo = step
+			return decision
+		}
+	case PersonalityDefender:
+		if cover, ok := FindUsefulCover(world, target); ok {
+			if step, ok := stepToward(world, cover.MoveTo); ok {
+				decision.Action = ActionMoveTowardCover
+				decision.MoveTo = step
+				decision.Cover = cover.Cover
+				return decision
+			}
 		}
 	}
 
@@ -291,6 +350,50 @@ func repositionStep(world World, target Combatant) (Position, bool) {
 		}
 	}
 
+	return best, found
+}
+
+func flankStep(world World, target Combatant) (Position, bool) {
+	self := world.Self.Position
+	primaryDx := compare(target.Position.X, self.X)
+	primaryDy := compare(target.Position.Y, self.Y)
+	candidates := []Position{
+		{X: self.X - primaryDy, Y: self.Y + primaryDx},
+		{X: self.X + primaryDy, Y: self.Y - primaryDx},
+	}
+	for _, candidate := range candidates {
+		if candidate == self || candidate == target.Position || !world.IsPassable(candidate) || world.IsOccupied(candidate) {
+			continue
+		}
+		return candidate, true
+	}
+	return repositionStep(world, target)
+}
+
+func retreatStep(world World, target Combatant) (Position, bool) {
+	self := world.Self.Position
+	currentDistance := distance(self, target.Position)
+	var best Position
+	bestDistance := currentDistance
+	found := false
+	for _, direction := range []Direction{
+		DirectionNorth, DirectionNorthEast, DirectionEast, DirectionSouthEast,
+		DirectionSouth, DirectionSouthWest, DirectionWest, DirectionNorthWest,
+	} {
+		next := self.Add(direction.Delta())
+		if next == target.Position || !world.IsPassable(next) || world.IsOccupied(next) {
+			continue
+		}
+		nextDistance := distance(next, target.Position)
+		if nextDistance <= currentDistance {
+			continue
+		}
+		if !found || nextDistance > bestDistance || nextDistance == bestDistance && lessPosition(next, best) {
+			best = next
+			bestDistance = nextDistance
+			found = true
+		}
+	}
 	return best, found
 }
 

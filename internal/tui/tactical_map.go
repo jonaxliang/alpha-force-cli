@@ -10,9 +10,10 @@ import (
 )
 
 const (
-	tacticalMapGridOffsetX = 3
-	tacticalMapGridOffsetY = 2
-	tacticalCellWidth      = 2
+	tacticalMapGridOffsetX   = 3
+	tacticalMapGridOffsetY   = 2
+	tacticalCellWidth        = 2
+	compactTacticalCellWidth = 1
 )
 
 type tacticalUnit struct {
@@ -87,9 +88,37 @@ var (
 				Foreground(lipgloss.Color("#FCA5A5")).
 				Background(lipgloss.Color("#7F1D1D")).
 				Bold(true)
+	tacticalOverlayStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#020617")).
+				Background(lipgloss.Color("#FACC15")).
+				Bold(true)
+	tacticalAlertOverlayStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#FEE2E2")).
+					Background(lipgloss.Color("#991B1B")).
+					Bold(true)
 )
 
 func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUnit) []string {
+	return renderTacticalMapWithOverlay(arena, tracers, units, "")
+}
+
+func renderTacticalMapWithOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
+	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalOverlayStyle, tacticalCellWidth, false)
+}
+
+func renderTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
+	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, tacticalCellWidth, false)
+}
+
+func renderCompactTacticalMapWithOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
+	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalOverlayStyle, compactTacticalCellWidth, true)
+}
+
+func renderCompactTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
+	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, compactTacticalCellWidth, true)
+}
+
+func renderTacticalMapWithOverlayStyle(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string, overlayStyle lipgloss.Style, cellWidth int, compact bool) []string {
 	cells := make([][]tacticalCell, arena.Height)
 	for y := 0; y < arena.Height; y++ {
 		cells[y] = make([]tacticalCell, arena.Width)
@@ -97,7 +126,7 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 			position := game.Position{X: x, Y: y}
 			tile := arena.TileAt(position)
 			cells[y][x] = tacticalCell{
-				text:  tacticalTileText(tile),
+				text:  tacticalTileText(tile, compact),
 				style: tacticalTileStyle(tile, position),
 			}
 		}
@@ -106,25 +135,34 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 	for _, unit := range units {
 		style := tacticalUnitStyle(unit)
 		if unit.Alive {
-			placeTacticalCell(cells, unit.Position, tacticalUnitText(unit), style)
+			placeTacticalCell(cells, unit.Position, tacticalUnitText(unit), style, cellWidth)
 		} else {
-			placeTacticalCell(cells, unit.Position, "×", tacticalDownStyle)
+			placeTacticalCell(cells, unit.Position, "×", tacticalDownStyle, cellWidth)
 		}
 	}
 
 	for _, tracer := range tracers {
 		for _, cell := range tracer.Cells {
-			placeTacticalCell(cells, cell, "××", tacticalTracerStyle)
+			if compact {
+				placeTacticalCell(cells, cell, "×", tacticalTracerStyle, cellWidth)
+			} else {
+				placeTacticalCell(cells, cell, "××", tacticalTracerStyle, cellWidth)
+			}
 		}
-		placeTacticalImpact(cells, tracer)
+		placeTacticalImpact(cells, tracer, cellWidth, compact)
 	}
 
 	lines := make([]string, 0, arena.Height+tacticalMapGridOffsetY)
 	lines = append(lines, tacticalMapTitle(arena.Width, arena.Height))
-	lines = append(lines, tacticalColumnHeader(arena.Width))
+	lines = append(lines, tacticalColumnHeader(arena.Width, cellWidth, compact))
 	for y, row := range cells {
 		var b strings.Builder
 		b.WriteString(tacticalHeaderStyle.Render(fmt.Sprintf("%2d ", y+1)))
+		if overlay != "" && y == arena.Height/2 {
+			b.WriteString(overlayStyle.Render(centerTacticalOverlay(overlay, arena.Width*cellWidth)))
+			lines = append(lines, b.String())
+			continue
+		}
 		for _, cell := range row {
 			b.WriteString(cell.style.Render(cell.text))
 		}
@@ -133,15 +171,32 @@ func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUn
 	return lines
 }
 
+func centerTacticalOverlay(text string, width int) string {
+	if width <= 0 {
+		return text
+	}
+	textWidth := lipgloss.Width(text)
+	if textWidth >= width {
+		return text
+	}
+	left := (width - textWidth) / 2
+	right := width - textWidth - left
+	return strings.Repeat(" ", left) + text + strings.Repeat(" ", right)
+}
+
 func tacticalMapTitle(width, height int) string {
 	return tacticalMapTitleStyle.Render(fmt.Sprintf("▣ 战术地图  行=左侧数字  列=每5格数字  %dx%d", width, height))
 }
 
-func tacticalColumnHeader(width int) string {
+func tacticalColumnHeader(width int, cellWidth int, compact bool) string {
 	var b strings.Builder
 	b.WriteString(tacticalHeaderStyle.Render("   "))
 	for x := 0; x < width; x++ {
-		b.WriteString(tacticalHeaderStyle.Render(padTacticalText(tacticalColumnLabel(x, width))))
+		label := tacticalColumnLabel(x, width)
+		if compact && label != "" {
+			label = "|"
+		}
+		b.WriteString(tacticalHeaderStyle.Render(padTacticalText(label, cellWidth)))
 	}
 	return b.String()
 }
@@ -154,13 +209,22 @@ func tacticalColumnLabel(index, width int) string {
 	return ""
 }
 
-func tacticalTileText(tile game.Tile) string {
+func tacticalTileText(tile game.Tile, compact bool) string {
 	switch tile {
 	case game.TileWall:
+		if compact {
+			return "█"
+		}
 		return "██"
 	case game.TileHalfCover:
+		if compact {
+			return "▰"
+		}
 		return "▰▰"
 	default:
+		if compact {
+			return "·"
+		}
 		return "··"
 	}
 }
@@ -198,7 +262,7 @@ func tacticalUnitText(unit tacticalUnit) string {
 	case tacticalUnitLocal, tacticalUnitHost:
 		return filledDirectionGlyph(unit.Aim)
 	case tacticalUnitComputer:
-		return outlineDirectionGlyph(unit.Aim)
+		return "☠"
 	default:
 		return "●"
 	}
@@ -250,37 +314,53 @@ func outlineDirectionGlyph(aim game.Direction) string {
 	}
 }
 
-func placeTacticalCell(cells [][]tacticalCell, position game.Position, text string, style lipgloss.Style) {
+func placeTacticalCell(cells [][]tacticalCell, position game.Position, text string, style lipgloss.Style, cellWidth int) {
 	if position.Y < 0 || position.Y >= len(cells) {
 		return
 	}
 	if position.X < 0 || position.X >= len(cells[position.Y]) {
 		return
 	}
-	cells[position.Y][position.X] = tacticalCell{text: padTacticalText(text), style: style}
+	cells[position.Y][position.X] = tacticalCell{text: padTacticalText(text, cellWidth), style: style}
 }
 
-func placeTacticalImpact(cells [][]tacticalCell, tracer game.Tracer) {
+func placeTacticalImpact(cells [][]tacticalCell, tracer game.Tracer, cellWidth int, compact bool) {
 	switch tracer.Impact {
 	case game.ShotImpactCombatant:
 		if tracer.Eliminated {
-			placeTacticalCell(cells, tracer.ImpactPosition, "K!", tacticalHitImpactStyle)
+			if compact {
+				placeTacticalCell(cells, tracer.ImpactPosition, "K", tacticalHitImpactStyle, cellWidth)
+			} else {
+				placeTacticalCell(cells, tracer.ImpactPosition, "K!", tacticalHitImpactStyle, cellWidth)
+			}
 			return
 		}
-		placeTacticalCell(cells, tracer.ImpactPosition, "!!", tacticalHitImpactStyle)
+		if compact {
+			placeTacticalCell(cells, tracer.ImpactPosition, "!", tacticalHitImpactStyle, cellWidth)
+		} else {
+			placeTacticalCell(cells, tracer.ImpactPosition, "!!", tacticalHitImpactStyle, cellWidth)
+		}
 	case game.ShotImpactWall, game.ShotImpactHalfCover:
-		placeTacticalCell(cells, tracer.ImpactPosition, "##", tacticalBlockImpactStyle)
+		if compact {
+			placeTacticalCell(cells, tracer.ImpactPosition, "#", tacticalBlockImpactStyle, cellWidth)
+		} else {
+			placeTacticalCell(cells, tracer.ImpactPosition, "##", tacticalBlockImpactStyle, cellWidth)
+		}
 	}
 }
 
-func padTacticalText(text string) string {
+func padTacticalText(text string, cellWidth int) string {
 	width := lipgloss.Width(text)
-	if width >= tacticalCellWidth {
+	if width >= cellWidth {
 		return text
 	}
-	return text + strings.Repeat(" ", tacticalCellWidth-width)
+	return text + strings.Repeat(" ", cellWidth-width)
 }
 
 func tacticalMapBlank(width int) string {
 	return strings.Repeat(" ", tacticalMapGridOffsetX+width*tacticalCellWidth)
+}
+
+func compactTacticalMapBlank(width int) string {
+	return strings.Repeat(" ", tacticalMapGridOffsetX+width*compactTacticalCellWidth)
 }

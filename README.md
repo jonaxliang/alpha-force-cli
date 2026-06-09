@@ -77,7 +77,7 @@ instead of `127.0.0.1`. Make sure the configured port is reachable on the LAN.
 - Create Room and Join Room support host-authoritative localhost/LAN rooms.
 - Local Settings can edit nickname, default port, and mouse input preference.
 - Settings are saved to the OS user config directory under `AlphaForce/settings.json`.
-- Project defaults are defined in `conf/conf.yaml` and embedded into the binary at build time.
+- Project defaults are defined in `internal/config/defaults.yaml` and embedded into the binary at build time.
 - The default port is `7777` when no settings file exists.
 - Terminals smaller than `100x32` show a resize message.
 - Players and Computer Opponents use distinct terminal symbols and HUD labels.

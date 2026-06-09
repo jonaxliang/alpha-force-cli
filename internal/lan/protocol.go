@@ -112,9 +112,17 @@ func cloneSnapshot(snapshot *game.OnlineSnapshot) *game.OnlineSnapshot {
 			Cells:          append([]game.Position(nil), tracer.Cells...),
 			Impact:         tracer.Impact,
 			ImpactPosition: tracer.ImpactPosition,
+			Eliminated:     tracer.Eliminated,
 			Remaining:      tracer.Remaining,
 		}
 	}
 	cloned.Events = append([]string(nil), snapshot.Events...)
+	if snapshot.Settlement != nil {
+		settlement := *snapshot.Settlement
+		settlement.Players = append([]game.CombatantSettlement(nil), snapshot.Settlement.Players...)
+		settlement.Computers = append([]game.CombatantSettlement(nil), snapshot.Settlement.Computers...)
+		settlement.Events = append([]string(nil), snapshot.Settlement.Events...)
+		cloned.Settlement = &settlement
+	}
 	return &cloned
 }

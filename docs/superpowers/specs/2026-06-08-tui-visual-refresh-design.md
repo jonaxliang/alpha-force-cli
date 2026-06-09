@@ -55,4 +55,4 @@ TUI tests should assert visible behavior through rendered strings:
 - Header includes the black cat logo and app name.
 - Solo and Online match views include panel labels for map, player/status, combat, events, and controls.
 - Existing hit, kill, blocked-shot, death, outcome, and minimum-height tests continue passing.
-- Full verification remains `gofmt -w ./cmd ./internal`, `go test ./...`, `go test -race ./internal/game ./internal/ai ./internal/net ./internal/tui`, and `go vet ./...`.
+- Full verification remains `gofmt -w ./cmd ./internal`, `go test ./...`, `go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui`, and `go vet ./...`.

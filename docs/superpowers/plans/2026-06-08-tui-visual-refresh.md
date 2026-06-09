@@ -386,7 +386,7 @@ Expected: PASS.
 Run:
 
 ```sh
-go test -race ./internal/game ./internal/ai ./internal/net ./internal/tui
+go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui
 ```
 
 Expected: PASS.

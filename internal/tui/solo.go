@@ -36,12 +36,16 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc":
 		m.screen = screenMenu
-		m.status = "Back at main menu."
+		m.status = "已返回主菜单。"
 		return m, nil
 	}
 
 	if m.match.Outcome() != game.OutcomeActive {
 		m.status = soloOutcomeStatus(m.match.Outcome())
+		return m, nil
+	}
+	if m.match.OpeningCountdownRemaining() > 0 {
+		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
 		return m, nil
 	}
 
@@ -56,17 +60,17 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.moveLocal(game.DirectionEast)
 	case "q", "Q":
 		m.match.RotateLocalAim(-1)
-		m.status = "Aim adjusted to " + m.match.LocalPlayer().Aim.String() + "."
+		m.status = "瞄准方向已调整为 " + m.match.LocalPlayer().Aim.String() + "。"
 	case "e", "E":
 		m.match.RotateLocalAim(1)
-		m.status = "Aim adjusted to " + m.match.LocalPlayer().Aim.String() + "."
+		m.status = "瞄准方向已调整为 " + m.match.LocalPlayer().Aim.String() + "。"
 	case " ", "space", "f", "F":
 		m.status = fireStatus(m.match.FireLocal())
 	case "r", "R":
 		if m.match.ReloadLocal() {
-			m.status = "Reloading Basic Rifle."
+			m.status = "正在装填 Basic Rifle。"
 		} else {
-			m.status = "Reload not available."
+			m.status = "当前无法装填：请确认弹匣未满且对局仍在进行。"
 		}
 	}
 	return m, nil
@@ -77,6 +81,10 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.match.Outcome() != game.OutcomeActive {
+		return m, nil
+	}
+	if m.match.OpeningCountdownRemaining() > 0 {
+		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
 		return m, nil
 	}
 
@@ -95,16 +103,16 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.match.SetLocalAim(game.DirectionFromDelta(dx, dy))
-	m.status = "Mouse aim adjusted to " + m.match.LocalPlayer().Aim.String() + "."
+	m.status = "鼠标瞄准方向已调整为 " + m.match.LocalPlayer().Aim.String() + "。"
 	return m, nil
 }
 
 func (m *Model) moveLocal(direction game.Direction) {
 	if m.match.MoveLocal(direction) {
-		m.status = "Moved " + direction.String() + "."
+		m.status = "已向 " + direction.String() + " 移动。"
 		return
 	}
-	m.status = "Movement blocked by cover or wall."
+	m.status = "移动被墙体、掩体或其他单位阻挡。"
 }
 
 func (m Model) soloView() string {
@@ -116,6 +124,10 @@ func (m Model) soloView() string {
 	panelLines := m.renderStatusPanel()
 
 	var b strings.Builder
+	if banner := openingCountdownBanner("Solo", localIdentityText(m.match.LocalPlayer().Nickname), m.match.OpeningCountdownRemaining()); banner != "" {
+		b.WriteString(banner)
+		b.WriteByte('\n')
+	}
 	b.WriteString(dashboardMapTitleStyle.Render("MAP / 地图"))
 	b.WriteString("  ")
 	b.WriteString(hudMutedStyle.Render("Solo Mode"))
@@ -127,6 +139,8 @@ func (m Model) soloView() string {
 	for i := 0; i < lineCount; i++ {
 		if i < len(mapLines) {
 			b.WriteString(mapLines[i])
+		} else if m.useCompactMatchMap() {
+			b.WriteString(compactTacticalMapBlank(m.match.Map().Width))
 		} else {
 			b.WriteString(tacticalMapBlank(m.match.Map().Width))
 		}
@@ -158,7 +172,16 @@ func (m Model) renderMap() []string {
 		Kind:     tacticalUnitLocal,
 		Alive:    local.Alive,
 	})
-	return renderTacticalMap(arena, m.match.Tracers(), units)
+	if !local.Alive {
+		if m.useCompactMatchMap() {
+			return renderCompactTacticalMapWithAlertOverlay(arena, m.match.Tracers(), units, localEliminatedMapText())
+		}
+		return renderTacticalMapWithAlertOverlay(arena, m.match.Tracers(), units, localEliminatedMapText())
+	}
+	if m.useCompactMatchMap() {
+		return renderCompactTacticalMapWithOverlay(arena, m.match.Tracers(), units, openingCountdownMapText(m.match.OpeningCountdownRemaining()))
+	}
+	return renderTacticalMapWithOverlay(arena, m.match.Tracers(), units, openingCountdownMapText(m.match.OpeningCountdownRemaining()))
 }
 
 func (m Model) renderStatusPanel() []string {
@@ -167,6 +190,9 @@ func (m Model) renderStatusPanel() []string {
 	totalOpponents := len(m.match.ComputerOpponents())
 
 	lines := []string{dashboardPlayerTitleStyle.Render("PLAYER / 本地状态")}
+	if m.match.OpeningCountdownRemaining() > 0 {
+		lines = append(lines, hudWarnStyle.Render(openingCountdownPanelText(local.Nickname, m.match.OpeningCountdownRemaining())))
+	}
 	if banner := soloOutcomeBanner(m.match.Outcome()); banner != "" {
 		lines = append(lines, hudBadStyle.Render(banner))
 	}
@@ -180,17 +206,32 @@ func (m Model) renderStatusPanel() []string {
 	if alert := localDamageAlert(local.Nickname, local.Health, events); alert != "" {
 		lines = append(lines, hudBadStyle.Render(alert))
 	}
+	unitLegend := "图例: ▲ 本地 Player | ☠ Computer Opponent"
+	tileLegend := "█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"
+	if m.useCompactMatchMap() {
+		unitLegend = "图例: ▲你 ☠AI"
+		tileLegend = "█墙 ▰掩体 ×轨迹 !命中 K击杀 #阻挡"
+	}
 	lines = append(lines,
 		fmt.Sprintf("%s  瞄准: %s  淘汰数: %d", reloadLine(local), local.Aim.String(), local.Eliminations),
 		fmt.Sprintf("对局结果: %s  Computer Opponents: %d/%d", m.match.Outcome().String(), m.match.AliveOpponentCount(), totalOpponents),
-		hudMutedStyle.Render("图例: ▲ 本地 Player | ▵ Computer Opponent"),
-		hudMutedStyle.Render("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"),
+		hudMutedStyle.Render(unitLegend),
+		hudMutedStyle.Render(tileLegend),
+	)
+	if m.match.Outcome() != game.OutcomeActive {
+		lines = append(lines, settlementLines(m.match.Settlement(), m.match.LocalPlayer().ID)...)
+	}
+	lines = append(lines,
 		"",
 		dashboardCombatTitleStyle.Render("COMBAT / 战斗反馈")+"  "+combatSummaryFromEvents(events, local.Health, local.Alive),
 		dashboardEventsTitleStyle.Render("EVENTS / 事件日志"),
 	)
 
-	for i := 0; i < 8; i++ {
+	eventRows := 8
+	if m.match.Outcome() != game.OutcomeActive {
+		eventRows = 7
+	}
+	for i := 0; i < eventRows; i++ {
 		line := ""
 		if i < len(events) {
 			line += styleEvent(events[i])
@@ -210,12 +251,16 @@ func combatSummaryFromEvents(events []string, health int, alive bool) string {
 	}
 	latest := events[0]
 	switch {
-	case strings.Contains(latest, "eliminated"):
+	case strings.Contains(latest, "淘汰") || strings.Contains(latest, "eliminated"):
 		return hudBadStyle.Render("K! 淘汰事件")
-	case strings.Contains(latest, "hit"):
+	case strings.Contains(latest, "命中") || strings.Contains(latest, "hit"):
 		return hudWarnStyle.Render("!! 命中 / 受击")
-	case strings.Contains(latest, "blocked"):
+	case strings.Contains(latest, "阻挡") || strings.Contains(latest, "blocked"):
 		return hudWarnStyle.Render("## 掩体阻挡")
+	case strings.Contains(latest, "胜利") || strings.Contains(latest, "获胜"):
+		return hudGoodStyle.Render("K! 胜利确认")
+	case strings.Contains(latest, "失败"):
+		return hudBadStyle.Render("× 失败确认")
 	case health < game.StartingHealth:
 		return hudWarnStyle.Render("!! 本地受伤")
 	default:
@@ -223,14 +268,66 @@ func combatSummaryFromEvents(events []string, health int, alive bool) string {
 	}
 }
 
+func settlementLines(settlement game.MatchSettlement, localID string) []string {
+	if settlement.Outcome == game.OutcomeActive {
+		return nil
+	}
+	winner := settlement.WinnerName
+	if winner == "" {
+		winner = "未定"
+	}
+	lines := []string{
+		"",
+		hudWarnStyle.Render("战后结算") + "  胜者: " + winner,
+	}
+	if settlement.Local.ID != "" {
+		lines = append(lines, settlementStatLine(settlement.Local))
+	}
+	displayed := 0
+	for _, player := range settlement.Players {
+		if displayed >= 3 && player.ID != localID {
+			continue
+		}
+		if displayed >= 4 {
+			lines = append(lines, hudMutedStyle.Render(fmt.Sprintf("+%d Players 未显示", len(settlement.Players)-displayed)))
+			break
+		}
+		lines = append(lines, settlementStatLine(player))
+		displayed++
+	}
+	if len(settlement.Computers) > 0 {
+		lines = append(lines, settlementComputerLine(settlement.Computers))
+	}
+	return lines
+}
+
+func settlementStatLine(stat game.CombatantSettlement) string {
+	return fmt.Sprintf("%s  开火 %d  命中 %d  造成 %d  承受 %d  淘汰 %d",
+		stat.Nickname, stat.ShotsFired, stat.Hits, stat.DamageDealt, stat.DamageTaken, stat.Eliminations)
+}
+
+func settlementComputerLine(computers []game.CombatantSettlement) string {
+	alive := 0
+	sample := ""
+	for _, computer := range computers {
+		if computer.Alive {
+			alive++
+		}
+		if sample == "" {
+			sample = fmt.Sprintf("%s[%s]", computer.Nickname, computer.Behavior)
+		}
+	}
+	return fmt.Sprintf("AI 结算: %d/%d 存活  %s", alive, len(computers), sample)
+}
+
 func reloadLine(local game.Combatant) string {
 	if local.Reloading {
-		return fmt.Sprintf("Reloading: %.1fs", local.ReloadRemaining.Seconds())
+		return fmt.Sprintf("装弹中: %.1fs", local.ReloadRemaining.Seconds())
 	}
 	if local.CooldownRemaining > 0 {
-		return fmt.Sprintf("Reloading: Ready, cooldown %.1fs", local.CooldownRemaining.Seconds())
+		return fmt.Sprintf("装弹: 就绪，冷却 %.1fs", local.CooldownRemaining.Seconds())
 	}
-	return "Reloading: Ready"
+	return "装弹: 就绪"
 }
 
 func fireStatus(result game.ShotResult) string {
@@ -275,11 +372,11 @@ func shotImpactChinese(impact game.ShotImpact) string {
 func soloOutcomeStatus(outcome game.Outcome) string {
 	switch outcome {
 	case game.OutcomeVictory:
-		return "Victory. All Computer Opponents eliminated."
+		return "胜利。所有 Computer Opponents 已被淘汰。"
 	case game.OutcomeFailure:
-		return "Failure. Local Player eliminated."
+		return "失败。本地 Player 已被淘汰。"
 	default:
-		return "Solo match in progress."
+		return "Solo match 进行中。"
 	}
 }
 
@@ -289,35 +386,4 @@ func (m Model) soloMapOriginY() int {
 		y += len(m.warnings) + 1
 	}
 	return y
-}
-
-func placeName(rows [][]rune, position game.Position, name string) {
-	nameY := position.Y - 1
-	if nameY < 0 || nameY >= len(rows) {
-		return
-	}
-	startX := position.X
-	if startX+len([]rune(name)) > len(rows[nameY]) {
-		startX = len(rows[nameY]) - len([]rune(name))
-	}
-	if startX < 0 {
-		startX = 0
-	}
-	for i, char := range name {
-		x := startX + i
-		if x >= len(rows[nameY]) {
-			return
-		}
-		rows[nameY][x] = char
-	}
-}
-
-func placeRune(rows [][]rune, position game.Position, value rune) {
-	if position.Y < 0 || position.Y >= len(rows) {
-		return
-	}
-	if position.X < 0 || position.X >= len(rows[position.Y]) {
-		return
-	}
-	rows[position.Y][position.X] = value
 }

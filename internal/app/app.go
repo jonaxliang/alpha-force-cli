@@ -19,7 +19,7 @@ func Run() error {
 
 	var warnings []string
 	if err != nil {
-		warnings = append(warnings, "Could not load local settings; using defaults: "+err.Error())
+		warnings = append(warnings, "本地设置加载失败，已使用默认值："+err.Error())
 	}
 
 	options := []tea.ProgramOption{tea.WithAltScreen()}

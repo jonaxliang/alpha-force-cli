@@ -113,6 +113,7 @@ func (h *Host) Start() error {
 		h.mu.Unlock()
 		return err
 	}
+	match.StartOpeningCountdown(game.OpeningCountdownDuration)
 	h.match = match
 	h.started = true
 	state := h.snapshotLocked()

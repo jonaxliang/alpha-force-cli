@@ -95,6 +95,6 @@ go test ./...
 如果实现只涉及 TUI 渲染，race/vet 可作为补充检查；如同时碰到网络或模拟逻辑，则追加：
 
 ```sh
-go test -race ./internal/game ./internal/ai ./internal/net ./internal/tui
+go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui
 go vet ./...
 ```

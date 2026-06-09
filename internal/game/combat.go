@@ -45,16 +45,19 @@ type Tracer struct {
 }
 
 func (m *Match) FireLocal() ShotResult {
+	if m.inOpeningCountdown() {
+		return ShotResult{ShooterID: m.local.ID, Reason: "opening countdown"}
+	}
 	return m.fireCombatant(&m.local)
 }
 
 func (m *Match) ReloadLocal() bool {
-	if m.outcome != OutcomeActive || !m.local.Alive {
+	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return false
 	}
 	started := startReload(&m.local)
 	if started {
-		m.addEvent("Reloading Basic Rifle.")
+		m.addEvent(m.local.Nickname + " 开始装填 Basic Rifle。")
 	}
 	return started
 }
@@ -68,6 +71,11 @@ func (m *Match) Tick(delta time.Duration) {
 	if m.outcome != OutcomeActive {
 		return
 	}
+	if m.inOpeningCountdown() {
+		m.advanceOpeningCountdown(delta)
+		return
+	}
+	m.elapsed += delta
 
 	advanceWeaponTimers(&m.local, delta)
 	for i := range m.opponents {
@@ -109,8 +117,28 @@ func (m *Match) AliveOpponentCount() int {
 }
 
 func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
+	return resolveCombatantFire(
+		m.outcome,
+		shooter,
+		m.traceShot,
+		m.combatantByID,
+		m.addEvent,
+		m.addTracer,
+		m.updateOutcome,
+	)
+}
+
+func resolveCombatantFire(
+	outcome Outcome,
+	shooter *Combatant,
+	traceShot func(string, Position, Direction) shotTrace,
+	combatantByID func(string) *Combatant,
+	addEvent func(string),
+	addTracer func(shotTrace),
+	updateOutcome func(),
+) ShotResult {
 	result := ShotResult{ShooterID: shooter.ID}
-	if m.outcome != OutcomeActive {
+	if outcome != OutcomeActive {
 		result.Reason = "match ended"
 		return result
 	}
@@ -133,34 +161,40 @@ func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
 
 	shooter.AmmoCurrent--
 	shooter.CooldownRemaining = BasicRifleCooldown
+	shooter.ShotsFired++
 	result.Fired = true
 
-	trace := m.traceShot(shooter.ID, shooter.Position, shooter.Aim)
+	trace := traceShot(shooter.ID, shooter.Position, shooter.Aim)
 	result.Impact = trace.Impact
 	result.Position = trace.Position
 	result.TargetID = trace.TargetID
 	result.Tracer = append([]Position(nil), trace.Cells...)
 
 	if trace.Impact == ShotImpactCombatant {
-		target := m.combatantByID(trace.TargetID)
+		target := combatantByID(trace.TargetID)
 		if target != nil && target.Alive {
+			beforeHealth := target.Health
 			result.Damage = BasicRifleDamage
 			result.Eliminated = applyDamage(target, BasicRifleDamage)
+			actualDamage := beforeHealth - target.Health
+			shooter.Hits++
+			shooter.DamageDealt += actualDamage
+			target.DamageTaken += actualDamage
 			trace.Eliminated = result.Eliminated
-			m.addEvent(fmt.Sprintf("%s hit %s for %d.", shooter.Nickname, target.Nickname, BasicRifleDamage))
+			addEvent(fmt.Sprintf("%s 命中 %s，造成 %d 伤害。", shooter.Nickname, target.Nickname, actualDamage))
 			if result.Eliminated {
 				shooter.Eliminations++
-				m.addEvent(fmt.Sprintf("%s eliminated %s.", shooter.Nickname, target.Nickname))
+				addEvent(fmt.Sprintf("%s 淘汰 %s。", shooter.Nickname, target.Nickname))
 			}
 		}
 	} else if trace.Impact == ShotImpactWall || trace.Impact == ShotImpactHalfCover {
-		m.addEvent(fmt.Sprintf("%s shot blocked by %s.", shooter.Nickname, trace.Impact.String()))
+		addEvent(fmt.Sprintf("%s 的射击被%s阻挡。", shooter.Nickname, shotImpactChinese(trace.Impact)))
 	} else {
-		m.addEvent(fmt.Sprintf("%s fired and missed.", shooter.Nickname))
+		addEvent(fmt.Sprintf("%s 开火，未命中目标。", shooter.Nickname))
 	}
 
-	m.addTracer(trace)
-	m.updateOutcome()
+	addTracer(trace)
+	updateOutcome()
 	return result
 }
 
@@ -275,6 +309,7 @@ func (m *Match) aiWorldFor(opponent *Combatant) ai.World {
 		},
 		Hostiles:     hostiles,
 		SearchRadius: 5,
+		Personality:  opponent.AIPersonality,
 	}
 }
 
@@ -321,31 +356,6 @@ func directionFromAI(direction ai.Direction) Direction {
 		return DirectionNorthWest
 	default:
 		return DirectionNorth
-	}
-}
-
-func (m *Match) moveOpponentTowardLocal(opponent *Combatant) {
-	if opponent.CooldownRemaining > 0 || opponent.Reloading {
-		return
-	}
-	dx := compare(m.local.Position.X, opponent.Position.X)
-	dy := compare(m.local.Position.Y, opponent.Position.Y)
-
-	directions := []Direction{
-		DirectionFromDelta(dx, dy),
-		DirectionFromDelta(dx, 0),
-		DirectionFromDelta(0, dy),
-	}
-	for _, direction := range directions {
-		next := opponent.Position.Add(direction.Delta())
-		if next == m.local.Position {
-			continue
-		}
-		if m.arena.IsPassable(next) && !m.isOccupied(next) {
-			opponent.Position = next
-			opponent.Aim = direction
-			return
-		}
 	}
 }
 
@@ -444,12 +454,12 @@ func (m *Match) updateOutcome() {
 	}
 	if !m.local.Alive {
 		m.outcome = OutcomeFailure
-		m.addEvent("Mission failed. You were eliminated.")
+		m.addEvent("失败：你已被淘汰。")
 		return
 	}
 	if m.AliveOpponentCount() == 0 {
 		m.outcome = OutcomeVictory
-		m.addEvent("Mission complete. All opponents eliminated.")
+		m.addEvent("胜利：所有 Computer Opponents 已被淘汰。")
 	}
 }
 
@@ -554,5 +564,16 @@ func (s ShotImpact) String() string {
 		return "combatant"
 	default:
 		return "nothing"
+	}
+}
+
+func shotImpactChinese(impact ShotImpact) string {
+	switch impact {
+	case ShotImpactWall:
+		return "墙体"
+	case ShotImpactHalfCover:
+		return "半掩体"
+	default:
+		return "目标"
 	}
 }

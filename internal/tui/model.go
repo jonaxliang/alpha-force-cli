@@ -11,7 +11,7 @@ import (
 
 	"alpha-force-cli/internal/config"
 	"alpha-force-cli/internal/game"
-	lan "alpha-force-cli/internal/net"
+	"alpha-force-cli/internal/lan"
 )
 
 const (
@@ -84,6 +84,11 @@ var (
 	hudBadStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#FCA5A5")).
 			Bold(true)
+	countdownBannerStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#020617")).
+				Background(lipgloss.Color("#FACC15")).
+				Bold(true).
+				Padding(0, 2)
 	hudMutedStyle = lipgloss.NewStyle().
 			Foreground(lipgloss.Color("#94A3B8"))
 	dashboardMapTitleStyle = lipgloss.NewStyle().
@@ -153,21 +158,22 @@ type Model struct {
 	appConfig config.AppConfig
 	warnings  []string
 
-	screen          screen
-	menuCursor      int
-	settingsCursor  int
-	status          string
-	input           textinput.Model
-	match           *game.Match
-	host            *lan.Host
-	client          *lan.Client
-	lobby           lan.LobbyState
-	lobbyRole       string
-	lobbyGeneration int
-	hostLANIPv4     string
-	joinHost        string
-	onlineSnapshot  *game.OnlineSnapshot
-	onlineLocalID   string
+	screen              screen
+	menuCursor          int
+	settingsCursor      int
+	status              string
+	input               textinput.Model
+	match               *game.Match
+	host                *lan.Host
+	client              *lan.Client
+	lobby               lan.LobbyState
+	lobbyRole           string
+	lobbyGeneration     int
+	hostLANIPv4         string
+	joinHost            string
+	onlineSnapshot      *game.OnlineSnapshot
+	onlineLocalID       string
+	countdownBellSecond int
 
 	width  int
 	height int
@@ -192,12 +198,13 @@ func NewModelWithConfig(settings config.Settings, warnings []string, appConfig c
 	}
 
 	return Model{
-		settings:  settings,
-		appConfig: appConfig,
-		warnings:  warnings,
-		screen:    screen,
-		status:    status,
-		input:     input,
+		settings:            settings,
+		appConfig:           appConfig,
+		warnings:            warnings,
+		screen:              screen,
+		status:              status,
+		input:               input,
+		countdownBellSecond: -1,
 	}
 }
 
@@ -238,7 +245,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case hostStartedMsg:
 		if msg.err != nil {
-			m.status = "Could not create room: " + msg.err.Error() + ". Check that the port is free or change Default Port in Local Settings."
+			m.status = "房间创建失败：" + msg.err.Error() + "。请检查端口是否被占用，或在本地设置中更换默认端口。"
 			return m, nil
 		}
 		m.host = msg.host
@@ -259,7 +266,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, pollLobbyEvents(msg.host.Events(), msg.host.Done(), m.lobbyGeneration)
 	case clientJoinedMsg:
 		if msg.err != nil {
-			m.status = "Could not join room: " + msg.err.Error() + ". Check the Host IP, port, and that the Host has created a room."
+			m.status = "加入房间失败：" + msg.err.Error() + "。请检查 Host IP、端口，以及 Host 是否已经创建房间。"
 			return m, nil
 		}
 		m.client = msg.client
@@ -268,7 +275,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lobbyGeneration++
 		m.lobby = lan.LobbyState{}
 		m.screen = screenLobby
-		m.status = "Connected to room. Waiting for the Host Player to start."
+		m.status = "已连接到房间，正在等待 Host Player 开始。"
 		return m, pollLobbyEvents(msg.client.Events(), msg.client.Done(), m.lobbyGeneration)
 	case lobbyEventMsg:
 		if (m.screen != screenLobby && m.screen != screenOnline) || msg.generation != m.lobbyGeneration {
@@ -284,7 +291,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.lobbyGeneration++
 				return m, nil
 			}
-			m.status = "Network message: " + msg.event.Err.Error()
+			m.status = "网络消息异常：" + msg.event.Err.Error()
 			return m, m.pollActiveLobby()
 		}
 		if msg.event.State.Players != nil {
@@ -299,25 +306,32 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.onlineLocalID = "host"
 			}
 			m.screen = screenOnline
-			m.status = "Online match running. Rendering Host snapshots."
+			m.status = "Online 对局运行中，正在渲染 Host snapshot。"
+			if msg.event.Snapshot.OpeningCountdownRemaining > 0 {
+				m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+			}
 		} else if m.lobbyRole == lobbyRoleHost {
 			if m.lobby.Started {
-				m.status = "Match started. Waiting for Host snapshot."
+				m.status = "对局已开始，正在等待 Host snapshot。"
 			} else {
-				m.status = "Lobby updated. Press Enter or S to start when ready."
+				m.status = "Lobby 已更新。准备好后按 Enter 或 S 开始。"
 			}
 		} else {
 			if m.lobby.Started {
-				m.status = "Match started. Waiting for Host snapshot."
+				m.status = "对局已开始，正在等待 Host snapshot。"
 			} else {
-				m.status = "Lobby updated. Waiting for the Host Player to start."
+				m.status = "Lobby 已更新，正在等待 Host Player 开始。"
 			}
 		}
-		return m, m.pollActiveLobby()
+		cmd := m.pollActiveLobby()
+		if msg.event.Snapshot != nil {
+			cmd = tea.Batch(cmd, m.openingCountdownBell(msg.event.Snapshot.OpeningCountdownRemaining))
+		}
+		return m, cmd
 	case lobbyClosedMsg:
 		if (m.screen == screenLobby || m.screen == screenOnline) && msg.generation == m.lobbyGeneration {
 			m.screen = screenMenu
-			m.status = "Online room closed."
+			m.status = "Online 房间已关闭。"
 		}
 		return m, nil
 	case tea.KeyMsg:
@@ -355,7 +369,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = soloOutcomeStatus(m.match.Outcome())
 			return m, nil
 		}
-		return m, soloTickCmd(m.soloTickInterval())
+		if m.match.OpeningCountdownRemaining() > 0 {
+			m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+		}
+		return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
 	case tea.MouseMsg:
 		if !m.isTooSmall() && m.screen == screenSolo && m.settings.MouseInput {
 			return m.updateSoloMouse(msg)
@@ -375,9 +392,9 @@ func isHostDisconnectedError(err error) bool {
 
 func (m Model) hostDisconnectedStatus() string {
 	if m.screen == screenOnline || m.onlineSnapshot != nil || m.lobby.Started {
-		return "Host disconnected during the match. The online room has ended; press Esc to return to the main menu."
+		return "Host 在对局中断开连接。Online 房间已结束；按 Esc 返回主菜单。"
 	}
-	return "Host disconnected before the match started. The lobby is closed; press Esc to return to the main menu."
+	return "Host 在对局开始前断开连接。Lobby 已关闭；按 Esc 返回主菜单。"
 }
 
 func (m Model) View() string {
@@ -444,9 +461,9 @@ func (m Model) View() string {
 		b.WriteString("  ")
 		b.WriteString(hudGoodStyle.Render("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 离开房间  Ctrl+C 退出"))
 	} else if m.screen == screenLobby {
-		b.WriteString("Controls: host presses Enter or S to start, esc returns to menu, ctrl+c quits.")
+		b.WriteString("操作：Host 按 Enter 或 S 开始，Esc 返回主菜单，Ctrl+C 退出。")
 	} else {
-		b.WriteString("Controls: up/down or j/k to move, enter to select, esc to go back, q to quit.")
+		b.WriteString("操作：↑/↓ 或 j/k 移动选择，Enter 确认，Esc 返回，Q 退出。")
 	}
 	view := b.String()
 	if m.screen == screenSolo || m.screen == screenOnline {
@@ -522,6 +539,10 @@ func centerBlock(view string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (m Model) useCompactMatchMap() bool {
+	return m.width > 0 && m.width <= m.appConfig.TUI.MinWidth
+}
+
 func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "q":
@@ -535,8 +556,8 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "Solo Mode":
 			m.match = game.NewSoloMatch(m.settings.Nickname)
 			m.screen = screenSolo
-			m.status = "单人对局已开始。"
-			return m, soloTickCmd(m.soloTickInterval())
+			m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
 		case "Create Room":
 			m.status = fmt.Sprintf("正在端口 %d 创建房间...", m.settings.DefaultPort)
 			return m, startHostCmd(m.settings.DefaultPort, m.settings.Nickname)
@@ -558,7 +579,7 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc", "left", "h":
 		m.screen = screenMenu
-		m.status = "Back at main menu."
+		m.status = "已返回主菜单。"
 	case "up", "k":
 		m.settingsCursor = moveCursor(m.settingsCursor, -1, len(settingsItems()))
 	case "down", "j":
@@ -593,7 +614,7 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, saveSettings(m.settings)
 		case "Back":
 			m.screen = screenMenu
-			m.status = "Back at main menu."
+			m.status = "已返回主菜单。"
 		}
 	}
 	return m, nil
@@ -614,7 +635,7 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.screen = screenSettings
 		}
-		m.status = "Edit cancelled."
+		m.status = "已取消编辑。"
 		return m, nil
 	case "enter":
 		value := strings.TrimSpace(m.input.Value())
@@ -632,28 +653,28 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, saveSettings(m.settings)
 		case screenEditNickname:
 			if value == "" {
-				m.status = "Nickname cannot be empty."
+				m.status = "昵称不能为空，请输入 1-32 个字符。"
 				return m, nil
 			}
 			m.settings.Nickname = value
 			m.input.Blur()
 			m.screen = screenSettings
-			m.status = "Nickname updated. Choose Save Settings to persist it."
+			m.status = "昵称已更新。选择保存设置后会持久化。"
 			return m, nil
 		case screenEditPort:
 			port, err := strconv.Atoi(value)
 			if err != nil || port <= 0 || port > 65535 {
-				m.status = "Default port must be a number from 1 to 65535."
+				m.status = "默认端口必须是 1 到 65535 之间的数字。"
 				return m, nil
 			}
 			m.settings.DefaultPort = port
 			m.input.Blur()
 			m.screen = screenSettings
-			m.status = "Default port updated. Choose Save Settings to persist it."
+			m.status = "默认端口已更新。选择保存设置后会持久化。"
 			return m, nil
 		case screenJoinHost:
 			if value == "" {
-				m.status = "Host IP is required. Enter the Host Player LAN IP, for example 192.168.1.20."
+				m.status = "必须输入 Host IP。请输入 Host Player 的局域网 IP，例如 192.168.1.20。"
 				return m, nil
 			}
 			m.joinHost = value
@@ -662,11 +683,11 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case screenJoinPort:
 			port, err := strconv.Atoi(value)
 			if err != nil || port <= 0 || port > 65535 {
-				m.status = "Host port must be a number from 1 to 65535."
+				m.status = "Host 端口必须是 1 到 65535 之间的数字。"
 				return m, nil
 			}
 			m.input.Blur()
-			m.status = fmt.Sprintf("Connecting to %s:%d...", m.joinHost, port)
+			m.status = fmt.Sprintf("正在连接 %s:%d...", m.joinHost, port)
 			return m, joinRoomCmd(m.joinHost, port, m.settings.Nickname)
 		}
 	}
@@ -682,7 +703,7 @@ func (m *Model) startEditor(next screen, value string, limit int) {
 	m.input.CursorEnd()
 	m.input.Focus()
 	m.screen = next
-	m.status = "Press enter to accept or esc to cancel."
+	m.status = "按 Enter 确认，按 Esc 取消。"
 }
 
 func (m Model) menuView() string {
@@ -717,7 +738,7 @@ func (m Model) menuView() string {
 		if active {
 			cursor = "▶ "
 		}
-		row := fmt.Sprintf("%s%-10s  %s", cursor, item.label, item.desc)
+		row := fmt.Sprintf("%s%s  %s", cursor, padMenuLabel(item.label), item.desc)
 		if active {
 			b.WriteString(menuActiveItemStyle.Render(row))
 		} else {
@@ -783,7 +804,7 @@ func (m Model) editorView(section, field, help string) string {
 
 func (m Model) resizeView() string {
 	return fmt.Sprintf(
-		"Resize terminal\n\nAlpha Force requires at least %dx%d terminal cells.\nCurrent size: %dx%d.\n\nPress q to quit.",
+		"请调整终端尺寸\n\nAlpha Force 至少需要 %dx%d 个终端字符单元。\n当前尺寸：%dx%d。\n\n按 q 退出。",
 		m.appConfig.TUI.MinWidth,
 		m.appConfig.TUI.MinHeight,
 		m.width,
@@ -803,6 +824,15 @@ func settingsItems() []string {
 	return []string{"Nickname", "Default Port", "Mouse Input", "Save Settings", "Reset Settings", "Back"}
 }
 
+func padMenuLabel(label string) string {
+	const labelColumnWidth = 14
+	padding := labelColumnWidth - lipgloss.Width(label)
+	if padding <= 0 {
+		return label
+	}
+	return label + strings.Repeat(" ", padding)
+}
+
 func cursorPrefix(active bool) string {
 	if active {
 		return "> "
@@ -819,13 +849,6 @@ func moveCursor(cursor, delta, total int) int {
 		cursor += total
 	}
 	return cursor
-}
-
-func onOff(value bool) string {
-	if value {
-		return "On"
-	}
-	return "Off"
 }
 
 func onOffCN(value bool) string {
@@ -849,16 +872,20 @@ func damageSummaryFromEvents(localName string, events []string) (int, int) {
 	if localName == "" {
 		return 0, 0
 	}
-	needle := " hit " + localName + " for "
 	hits := 0
 	total := 0
 	for _, event := range events {
-		index := strings.Index(event, needle)
-		if index < 0 {
+		amount := ""
+		if index := strings.Index(event, " 命中 "+localName+"，造成 "); index >= 0 {
+			amount = strings.TrimSpace(event[index+len(" 命中 "+localName+"，造成 "):])
+			amount = strings.TrimSuffix(amount, "伤害。")
+			amount = strings.TrimSpace(amount)
+		} else if index := strings.Index(event, " hit "+localName+" for "); index >= 0 {
+			amount = strings.TrimSpace(event[index+len(" hit "+localName+" for "):])
+			amount = strings.TrimRight(amount, ".")
+		} else {
 			continue
 		}
-		amount := strings.TrimSpace(event[index+len(needle):])
-		amount = strings.TrimRight(amount, ".")
 		damage, err := strconv.Atoi(amount)
 		if err == nil && damage > 0 {
 			hits++
@@ -889,7 +916,7 @@ func onlineOutcomeBanner(snapshot game.OnlineSnapshot, localID string) string {
 		result = "胜利"
 	}
 	if snapshot.WinnerName != "" {
-		return fmt.Sprintf("!!! 对局结束：%s | Winner: %s !!!", result, snapshot.WinnerName)
+		return fmt.Sprintf("!!! 对局结束：%s | 获胜者：%s !!!", result, snapshot.WinnerName)
 	}
 	return "!!! 对局结束：" + result + " !!!"
 }
@@ -897,13 +924,14 @@ func onlineOutcomeBanner(snapshot game.OnlineSnapshot, localID string) string {
 func styleEvent(event string) string {
 	lower := strings.ToLower(event)
 	switch {
-	case strings.Contains(lower, "failed") || strings.Contains(lower, "eliminated") || strings.Contains(lower, "disconnected"):
+	case strings.Contains(event, "淘汰") || strings.Contains(event, "失败") || strings.Contains(event, "断线") ||
+		strings.Contains(lower, "failed") || strings.Contains(lower, "eliminated") || strings.Contains(lower, "disconnected"):
 		return hudBadStyle.Render(event)
-	case strings.Contains(lower, "hit "):
+	case strings.Contains(event, "命中") || strings.Contains(lower, "hit "):
 		return hudWarnStyle.Render(event)
-	case strings.Contains(lower, "complete") || strings.Contains(lower, "wins"):
+	case strings.Contains(event, "胜利") || strings.Contains(event, "获胜") || strings.Contains(lower, "complete") || strings.Contains(lower, "wins"):
 		return hudGoodStyle.Render(event)
-	case strings.Contains(lower, "blocked"):
+	case strings.Contains(event, "阻挡") || strings.Contains(lower, "blocked"):
 		return hudMutedStyle.Render(event)
 	default:
 		return event

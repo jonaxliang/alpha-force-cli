@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	lan "alpha-force-cli/internal/net"
+	"alpha-force-cli/internal/lan"
 )
 
 func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -18,19 +18,19 @@ func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.closeOnline()
 		m.screen = screenMenu
-		m.status = "Closed online room and returned to main menu."
+		m.status = "已关闭在线房间并返回主菜单。"
 		return m, nil
 	case "enter", "s", "S":
 		if m.lobbyRole != lobbyRoleHost || m.host == nil {
-			m.status = "Only the Host Player can start the match."
+			m.status = "只有 Host Player 可以开始对局。"
 			return m, nil
 		}
 		if err := m.host.Start(); err != nil {
-			m.status = "Could not start match: " + err.Error()
+			m.status = "对局启动失败：" + err.Error()
 			return m, nil
 		}
 		m.onlineLocalID = "host"
-		m.status = "Match started. Waiting for Host snapshot."
+		m.status = "对局已开始，正在等待 Host snapshot。"
 		return m, nil
 	}
 	return m, nil

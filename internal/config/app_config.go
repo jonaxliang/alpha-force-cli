@@ -1,12 +1,15 @@
 package config
 
 import (
+	_ "embed"
 	"fmt"
 	"time"
 
-	embeddedconf "alpha-force-cli/conf"
 	"gopkg.in/yaml.v3"
 )
+
+//go:embed defaults.yaml
+var defaultConfigYAML []byte
 
 type AppConfig struct {
 	Defaults DefaultsConfig `yaml:"defaults"`
@@ -34,7 +37,7 @@ func (c SoloConfig) TickInterval() time.Duration {
 }
 
 func LoadAppConfig() (AppConfig, error) {
-	cfg, err := parseAppConfig(embeddedconf.DefaultYAML)
+	cfg, err := parseAppConfig(defaultConfigYAML)
 	if err != nil {
 		return hardcodedAppConfig(), err
 	}
@@ -72,7 +75,7 @@ func NormalizeAppConfig(cfg AppConfig) AppConfig {
 func parseAppConfig(data []byte) (AppConfig, error) {
 	var cfg AppConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return AppConfig{}, fmt.Errorf("load embedded conf/conf.yaml: %w", err)
+		return AppConfig{}, fmt.Errorf("load embedded config defaults: %w", err)
 	}
 	return NormalizeAppConfig(cfg), nil
 }

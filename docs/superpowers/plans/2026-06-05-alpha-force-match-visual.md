@@ -37,8 +37,8 @@ Update Online assertions with:
 ```go
 for _, want := range []string{
 	"Online Room Mode", "A", "1", "█", "▰", "@", "P", "C", "×",
-	"HostPlay", "LongNick", "CPU-1", "Connection: Connected",
-	"生命值: 75/100", "弹药: 6/8", "Reloading", "淘汰数",
+		"HostPlay", "LongNick", "CPU-1", "连接状态: 已连接",
+		"生命值: 75/100", "弹药: 6/8", "装弹", "淘汰数",
 	"事件日志", "HostPlay hit CPU-1 for 25.",
 	"图例", "@ Host Player", "P 其他 Player", "C Computer Opponent",
 	"█ Wall", "▰ Half Cover", "× 射击轨迹", "* LongNick", "CPU CPU-1",

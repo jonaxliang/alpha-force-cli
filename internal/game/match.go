@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"alpha-force-cli/internal/ai"
 )
 
 const (
@@ -17,9 +19,10 @@ const (
 )
 
 const (
-	BasicRifleCooldown   = 400 * time.Millisecond
-	BasicRifleReloadTime = 1500 * time.Millisecond
-	TracerLifetime       = 250 * time.Millisecond
+	BasicRifleCooldown       = 400 * time.Millisecond
+	BasicRifleReloadTime     = 1500 * time.Millisecond
+	TracerLifetime           = 250 * time.Millisecond
+	OpeningCountdownDuration = 5 * time.Second
 )
 
 const (
@@ -70,26 +73,35 @@ type Combatant struct {
 	Health            int
 	Alive             bool
 	Eliminations      int
+	ShotsFired        int
+	Hits              int
+	DamageDealt       int
+	DamageTaken       int
 	AmmoCurrent       int
 	AmmoMax           int
 	Reloading         bool
 	ReloadRemaining   time.Duration
 	CooldownRemaining time.Duration
+	AIPersonality     ai.Personality
 	movementElapsed   time.Duration
 	fireElapsed       time.Duration
 }
 
 type Match struct {
-	arena     Map
-	local     Combatant
-	opponents []Combatant
-	events    []string
-	tracers   []Tracer
-	outcome   Outcome
+	arena                     Map
+	local                     Combatant
+	opponents                 []Combatant
+	events                    []string
+	tracers                   []Tracer
+	outcome                   Outcome
+	openingCountdownRemaining time.Duration
+	elapsed                   time.Duration
 }
 
 func NewSoloMatch(localNickname string) *Match {
-	return NewMatch(PresetMap(), localNickname, 2)
+	match := NewMatch(PresetMap(), localNickname, 2)
+	match.StartOpeningCountdown(OpeningCountdownDuration)
+	return match
 }
 
 func NewMatch(arena Map, localNickname string, opponentCount int) *Match {
@@ -130,11 +142,25 @@ func NewMatch(arena Map, localNickname string, opponentCount int) *Match {
 			AmmoCurrent:       BasicRifleMagazineSize,
 			AmmoMax:           BasicRifleMagazineSize,
 			CooldownRemaining: 3 * time.Second,
+			AIPersonality:     computerPersonalityFor(i),
 		})
 	}
-	match.events = []string{"Computer opponents deployed.", "Solo match started."}
+	match.events = []string{"Computer Opponents 已部署。", "Solo match 开始。"}
 
 	return match
+}
+
+func computerPersonalityFor(index int) ai.Personality {
+	cycle := []ai.Personality{
+		ai.PersonalityAggressive,
+		ai.PersonalityFlanker,
+		ai.PersonalityDefender,
+		ai.PersonalityCautious,
+	}
+	if index < 0 {
+		index = 0
+	}
+	return cycle[index%len(cycle)]
 }
 
 func PresetMap() Map {
@@ -176,7 +202,7 @@ func PresetMap() Map {
 }
 
 func (m *Match) MoveLocal(direction Direction) bool {
-	if m.outcome != OutcomeActive || !m.local.Alive {
+	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return false
 	}
 	m.local.Aim = direction
@@ -189,17 +215,52 @@ func (m *Match) MoveLocal(direction Direction) bool {
 }
 
 func (m *Match) RotateLocalAim(steps int) {
-	if m.outcome != OutcomeActive || !m.local.Alive {
+	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return
 	}
 	m.local.Aim = m.local.Aim.Rotate(steps)
 }
 
 func (m *Match) SetLocalAim(direction Direction) {
-	if m.outcome != OutcomeActive || !m.local.Alive {
+	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return
 	}
 	m.local.Aim = direction
+}
+
+func (m *Match) StartOpeningCountdown(duration time.Duration) {
+	if m == nil {
+		return
+	}
+	if duration < 0 {
+		duration = 0
+	}
+	m.openingCountdownRemaining = duration
+	if duration > 0 {
+		m.addEvent("开场倒计时：确认自己的 ▲ 标识和敌方 ☠ 位置。")
+	}
+}
+
+func (m *Match) OpeningCountdownRemaining() time.Duration {
+	if m == nil || m.openingCountdownRemaining <= 0 {
+		return 0
+	}
+	return m.openingCountdownRemaining
+}
+
+func (m *Match) inOpeningCountdown() bool {
+	return m != nil && m.openingCountdownRemaining > 0
+}
+
+func (m *Match) advanceOpeningCountdown(delta time.Duration) {
+	if !m.inOpeningCountdown() {
+		return
+	}
+	m.openingCountdownRemaining -= delta
+	if m.openingCountdownRemaining <= 0 {
+		m.openingCountdownRemaining = 0
+		m.addEvent("倒计时结束，行动开始。")
+	}
 }
 
 func (m *Match) LocalPlayer() Combatant {
