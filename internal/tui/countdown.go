@@ -19,7 +19,15 @@ func openingCountdownBanner(mode, identity string, remaining time.Duration) stri
 	if seconds <= 0 {
 		return ""
 	}
-	return countdownBannerStyle.Render(fmt.Sprintf("开场倒计时 %d  %s  敌方 ☠ 已标出  倒计时内只能观察", seconds, identity))
+	return countdownBannerStyle.Render(fmt.Sprintf("开场倒计时 %d  %s  敌方 ☠ 已标出  倒计时内只能观察", seconds, identity)) +
+		"\n" + hudWarnStyle.Render(openingCountdownGoalText(mode))
+}
+
+func openingCountdownGoalText(mode string) string {
+	if mode == "Online" {
+		return "目标：成为最后存活的 Player，或和队友淘汰所有 Computer Opponents。"
+	}
+	return "目标：淘汰所有 Computer Opponents 即可获胜。"
 }
 
 func openingCountdownPanelText(nickname string, remaining time.Duration) string {

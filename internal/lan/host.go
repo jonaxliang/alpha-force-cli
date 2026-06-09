@@ -104,11 +104,7 @@ func (h *Host) Start() error {
 		}
 		return nil
 	}
-	matchPlayers := make([]game.OnlinePlayer, 0, len(h.players))
-	for _, player := range h.players {
-		matchPlayers = append(matchPlayers, game.OnlinePlayer{ID: player.ID, Nickname: player.Nickname})
-	}
-	match, err := game.NewOnlineMatch(game.PresetMap(), matchPlayers)
+	match, err := h.newMatchLocked()
 	if err != nil {
 		h.mu.Unlock()
 		return err
@@ -126,6 +122,64 @@ func (h *Host) Start() error {
 	h.emitSnapshot(snapshot)
 	h.broadcastSnapshotTo(clients, snapshot)
 	go h.tickLoop()
+	return nil
+}
+
+func (h *Host) Restart() error {
+	h.mu.Lock()
+	if !h.started || h.match == nil {
+		h.mu.Unlock()
+		return fmt.Errorf("对局尚未开始，无法重新开游戏")
+	}
+	if snapshot := h.match.Snapshot(); snapshot.Outcome == game.OutcomeActive {
+		h.mu.Unlock()
+		return fmt.Errorf("对局尚未结束，无法重新开游戏")
+	}
+	if err := h.validateRestartRoomLocked(); err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	match, err := h.newMatchLocked()
+	if err != nil {
+		h.mu.Unlock()
+		return err
+	}
+	match.StartOpeningCountdown(game.OpeningCountdownDuration)
+	h.match = match
+	h.disconnectDeadlines = make(map[string]time.Time)
+	state := h.snapshotLocked()
+	clients := h.clientListLocked()
+	snapshot := h.matchSnapshotLocked()
+	h.mu.Unlock()
+
+	h.emit(state)
+	h.broadcastTo(clients, state)
+	h.emitSnapshot(snapshot)
+	h.broadcastSnapshotTo(clients, snapshot)
+	return nil
+}
+
+func (h *Host) newMatchLocked() (*game.OnlineMatch, error) {
+	matchPlayers := make([]game.OnlinePlayer, 0, len(h.players))
+	for _, player := range h.players {
+		matchPlayers = append(matchPlayers, game.OnlinePlayer{ID: player.ID, Nickname: player.Nickname})
+	}
+	return game.NewOnlineMatch(game.PresetMap(), matchPlayers)
+}
+
+func (h *Host) validateRestartRoomLocked() error {
+	connected := make(map[string]bool, len(h.clients))
+	for _, id := range h.clients {
+		connected[id] = true
+	}
+	for _, player := range h.players {
+		if player.Host {
+			continue
+		}
+		if player.Disconnected || h.disconnectDeadlines[player.ID].After(time.Time{}) || !connected[player.ID] {
+			return fmt.Errorf("房间内有玩家已断线")
+		}
+	}
 	return nil
 }
 

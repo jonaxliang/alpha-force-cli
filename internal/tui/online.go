@@ -20,6 +20,14 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.status = "已关闭在线房间并返回主菜单。"
 		return m, nil
 	}
+	if m.onlineSnapshot != nil && m.onlineSnapshot.Outcome != game.OutcomeActive {
+		switch msg.String() {
+		case "enter", "r", "R":
+			return m.restartOnlineMatch()
+		default:
+			return m, nil
+		}
+	}
 	if m.onlineSnapshot != nil && m.onlineSnapshot.OpeningCountdownRemaining > 0 {
 		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
 		return m, nil
@@ -44,6 +52,40 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.sendOnlineInput(game.OnlineInput{Reload: true})
 	}
 	return m, nil
+}
+
+func (m Model) restartOnlineMatch() (tea.Model, tea.Cmd) {
+	if m.lobbyRole != lobbyRoleHost {
+		m.status = "只有 Host Player 可以重新开游戏；可按 Esc 返回主界面。"
+		return m, nil
+	}
+	if hasDisconnectedOnlinePlayer(m.onlineSnapshot) {
+		m.status = "无法重新开游戏：房间内有玩家已断线。请按 Esc 返回主界面后重新创建房间。"
+		return m, nil
+	}
+	if m.host == nil {
+		m.status = "无法重新开游戏：Host 服务尚未就绪。请按 Esc 返回主界面后重新创建房间。"
+		return m, nil
+	}
+	if err := m.host.Restart(); err != nil {
+		m.status = "无法重新开游戏：" + err.Error() + "。请按 Esc 返回主界面后重新创建房间。"
+		return m, nil
+	}
+	m.onlineLocalID = "host"
+	m.status = "已重新开始 Online 对局，正在等待 Host snapshot。"
+	return m, m.pollActiveLobby()
+}
+
+func hasDisconnectedOnlinePlayer(snapshot *game.OnlineSnapshot) bool {
+	if snapshot == nil {
+		return false
+	}
+	for _, player := range snapshot.Players {
+		if player.Disconnected {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Model) sendOnlineInput(input game.OnlineInput) {
@@ -203,6 +245,9 @@ func (m Model) renderOnlineStatusPanel() []string {
 	if snapshot.Settlement != nil {
 		lines = append(lines, settlementLines(*snapshot.Settlement, m.onlineLocalID)...)
 	}
+	if snapshot.Outcome != game.OutcomeActive {
+		lines = append(lines, "", m.onlineRestartActionLine())
+	}
 	lines = append(lines,
 		"",
 		dashboardCombatTitleStyle.Render("COMBAT / 战斗反馈")+"  "+onlineCombatSummary(snapshot.Events, local),
@@ -217,6 +262,13 @@ func (m Model) renderOnlineStatusPanel() []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+func (m Model) onlineRestartActionLine() string {
+	if m.lobbyRole == lobbyRoleHost {
+		return hudGoodStyle.Render("重新开游戏：R 重开，Enter 重开，Esc 返回主界面。")
+	}
+	return hudWarnStyle.Render("等待 Host 重开；Esc 返回主界面。")
 }
 
 func onlineCombatSummary(events []string, local *game.OnlinePlayerSnapshot) string {

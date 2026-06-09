@@ -485,6 +485,79 @@ func TestAcceptanceTwoPlayerLANFlowCompletesMatchWithCombatReloadAndVictory(t *t
 	}
 }
 
+func TestHostCanRestartCompletedMatchForConnectedRoom(t *testing.T) {
+	host, err := StartHost(0, "Host")
+	if err != nil {
+		t.Fatalf("StartHost() error = %v", err)
+	}
+	defer host.Close()
+
+	client, err := Join("127.0.0.1", host.Port(), "Guest")
+	if err != nil {
+		t.Fatalf("Join() error = %v", err)
+	}
+	defer client.Close()
+	waitForPlayers(t, client.Events(), 2)
+
+	if err := host.Start(); err != nil {
+		t.Fatalf("host Start() error = %v", err)
+	}
+	first := waitForSnapshot(t, client.Events())
+
+	players := host.Players()
+	endedMatch := mustEndedOnlineMatch(t, players)
+	host.mu.Lock()
+	host.match = endedMatch
+	host.mu.Unlock()
+
+	if err := host.Restart(); err != nil {
+		t.Fatalf("host Restart() error = %v", err)
+	}
+
+	restarted := waitForRestartedSnapshot(t, client.Events(), first.Tick)
+	if restarted.Outcome != game.OutcomeActive {
+		t.Fatalf("restarted outcome = %s, want active", restarted.Outcome)
+	}
+	if len(restarted.Players) != 2 || len(restarted.Computers) < 2 {
+		t.Fatalf("restarted snapshot players/computers = %d/%d", len(restarted.Players), len(restarted.Computers))
+	}
+	if restarted.OpeningCountdownRemaining <= 0 {
+		t.Fatalf("restarted opening countdown = %s, want active countdown", restarted.OpeningCountdownRemaining)
+	}
+}
+
+func TestHostRestartRejectsDisconnectedRoom(t *testing.T) {
+	host, err := StartHost(0, "Host")
+	if err != nil {
+		t.Fatalf("StartHost() error = %v", err)
+	}
+	defer host.Close()
+
+	client, err := Join("127.0.0.1", host.Port(), "Guest")
+	if err != nil {
+		t.Fatalf("Join() error = %v", err)
+	}
+	clientState := waitForPlayers(t, client.Events(), 2)
+
+	if err := host.Start(); err != nil {
+		t.Fatalf("host Start() error = %v", err)
+	}
+	waitForSnapshot(t, host.Events())
+	client.Close()
+	waitForPlayerDisconnected(t, host.Events(), clientState.SelfID)
+
+	players := host.Players()
+	endedMatch := mustEndedOnlineMatch(t, players)
+	host.mu.Lock()
+	host.match = endedMatch
+	host.mu.Unlock()
+
+	err = host.Restart()
+	if err == nil || !strings.Contains(err.Error(), "房间内有玩家已断线") {
+		t.Fatalf("Restart() error = %v, want disconnected room error", err)
+	}
+}
+
 func waitForPlayers(t *testing.T, events <-chan Event, count int) LobbyState {
 	t.Helper()
 	deadline := time.After(2 * time.Second)
@@ -537,6 +610,52 @@ func waitForPlayerMoved(t *testing.T, events <-chan Event, playerID string, want
 			}
 		case <-deadline:
 			t.Fatalf("timed out waiting for player %q to move to %+v", playerID, want)
+		}
+	}
+}
+
+func mustEndedOnlineMatch(t *testing.T, players []Player) *game.OnlineMatch {
+	t.Helper()
+	matchPlayers := make([]game.OnlinePlayer, 0, len(players))
+	for _, player := range players {
+		matchPlayers = append(matchPlayers, game.OnlinePlayer{ID: player.ID, Nickname: player.Nickname})
+	}
+	match, err := game.NewOnlineMatch(game.PresetMap(), matchPlayers)
+	if err != nil {
+		t.Fatalf("NewOnlineMatch() error = %v", err)
+	}
+	for _, player := range players {
+		if player.ID != "host" {
+			match.MarkPlayerDisconnected(player.ID)
+			if !match.EliminateDisconnectedPlayer(player.ID) {
+				t.Fatalf("failed to eliminate %q in test match", player.ID)
+			}
+		}
+	}
+	snapshot := match.Snapshot()
+	if snapshot.Outcome == game.OutcomeActive {
+		t.Fatal("test online match should be ended")
+	}
+	return match
+}
+
+func waitForRestartedSnapshot(t *testing.T, events <-chan Event, previousTick uint64) game.OnlineSnapshot {
+	t.Helper()
+	deadline := time.After(2 * time.Second)
+	for {
+		select {
+		case event := <-events:
+			if event.Err != nil {
+				t.Fatalf("received error event: %v", event.Err)
+			}
+			if event.Snapshot == nil {
+				continue
+			}
+			if event.Snapshot.Outcome == game.OutcomeActive && event.Snapshot.Tick <= previousTick && event.Snapshot.OpeningCountdownRemaining > 0 {
+				return *event.Snapshot
+			}
+		case <-deadline:
+			t.Fatal("timed out waiting for restarted snapshot")
 		}
 	}
 }

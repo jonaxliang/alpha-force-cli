@@ -182,7 +182,7 @@ func TestSoloOpeningCountdownViewIsProminentAndIdentifiesUnits(t *testing.T) {
 	model.match.StartOpeningCountdown(game.OpeningCountdownDuration)
 
 	view := model.View()
-	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Ace", "敌方 ☠ 已标出", "倒计时内只能观察"} {
+	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Ace", "敌方 ☠ 已标出", "倒计时内只能观察", "目标：淘汰所有 Computer Opponents 即可获胜。"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo opening countdown view missing %q:\n%s", want, view)
 		}
@@ -292,7 +292,7 @@ func TestOnlineOpeningCountdownViewIsProminentAndHighlightsLocalPlayer(t *testin
 	}
 
 	view := model.View()
-	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Guest", "敌方 ☠ 已标出", "倒计时内只能观察"} {
+	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Guest", "敌方 ☠ 已标出", "倒计时内只能观察", "目标：成为最后存活的 Player，或和队友淘汰所有 Computer Opponents。"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online opening countdown view missing %q:\n%s", want, view)
 		}
@@ -448,6 +448,52 @@ func TestSoloEndedViewShowsPostMatchSettlement(t *testing.T) {
 	}
 }
 
+func TestSoloEndedMatchCanRestartOrReturnToMainMenu(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSolo
+	model.match = game.NewMatch(tuiTestArena(
+		[]string{
+			"########",
+			"#......#",
+			"########",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+	model.match.SetLocalAim(game.DirectionEast)
+	for model.match.Outcome() == game.OutcomeActive {
+		model.match.FireLocal()
+		if model.match.Outcome() == game.OutcomeActive {
+			model.match.Tick(game.BasicRifleCooldown)
+		}
+	}
+
+	view := model.View()
+	for _, want := range []string{"重新开游戏", "R 重开", "Esc 返回主界面"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("solo ended view missing restart option %q:\n%s", want, view)
+		}
+	}
+
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	model = updated.(Model)
+	if cmd == nil {
+		t.Fatal("solo restart should resume ticking")
+	}
+	if model.screen != screenSolo || model.match == nil || model.match.Outcome() != game.OutcomeActive {
+		t.Fatalf("model after solo restart = screen %v match outcome %v", model.screen, model.match.Outcome())
+	}
+	if !strings.Contains(model.status, "已重新开始 Solo Mode") {
+		t.Fatalf("solo restart status = %q", model.status)
+	}
+
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	model = updated.(Model)
+	if model.screen != screenMenu {
+		t.Fatalf("screen = %v, want main menu", model.screen)
+	}
+}
+
 func TestOnlineEndedViewShowsSnapshotSettlement(t *testing.T) {
 	model := NewModel(config.DefaultSettings(), nil)
 	model.screen = screenOnline
@@ -476,6 +522,71 @@ func TestOnlineEndedViewShowsSnapshotSettlement(t *testing.T) {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online settlement view missing %q:\n%s", want, view)
 		}
+	}
+}
+
+func TestOnlineEndedMatchShowsRestartActionsByRole(t *testing.T) {
+	hostModel := NewModel(config.DefaultSettings(), nil)
+	hostModel.screen = screenOnline
+	hostModel.lobbyRole = lobbyRoleHost
+	hostModel.onlineLocalID = "host"
+	hostModel.onlineSnapshot = &game.OnlineSnapshot{
+		Outcome:    game.OutcomeVictory,
+		WinnerID:   "host",
+		WinnerName: "Host",
+		Map:        game.PresetMap(),
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "host", Nickname: "Host", Alive: true, Health: game.StartingHealth, IsHost: true},
+		},
+	}
+	hostView := hostModel.View()
+	for _, want := range []string{"重新开游戏", "R 重开", "Enter 重开", "Esc 返回主界面"} {
+		if !strings.Contains(hostView, want) {
+			t.Fatalf("host online ended view missing %q:\n%s", want, hostView)
+		}
+	}
+
+	clientModel := hostModel
+	clientModel.lobbyRole = lobbyRoleClient
+	clientModel.onlineLocalID = "p1"
+	clientModel.onlineSnapshot.Players = append(clientModel.onlineSnapshot.Players, game.OnlinePlayerSnapshot{
+		ID: "p1", Nickname: "Guest", Alive: false, Health: 0,
+	})
+	clientView := clientModel.View()
+	for _, want := range []string{"等待 Host 重开", "Esc 返回主界面"} {
+		if !strings.Contains(clientView, want) {
+			t.Fatalf("client online ended view missing %q:\n%s", want, clientView)
+		}
+	}
+
+	updated, _ := clientModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	clientModel = updated.(Model)
+	if !strings.Contains(clientModel.status, "只有 Host Player 可以重新开游戏") {
+		t.Fatalf("client restart status = %q", clientModel.status)
+	}
+}
+
+func TestHostOnlineRestartFailureShowsDisconnectedPlayerAction(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.lobbyRole = lobbyRoleHost
+	model.onlineLocalID = "host"
+	model.onlineSnapshot = &game.OnlineSnapshot{
+		Outcome:    game.OutcomeVictory,
+		WinnerID:   "host",
+		WinnerName: "Host",
+		Map:        game.PresetMap(),
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "host", Nickname: "Host", Alive: true, Health: game.StartingHealth, IsHost: true},
+			{ID: "p1", Nickname: "Guest", Alive: false, Health: 0, Disconnected: true},
+		},
+	}
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	model = updated.(Model)
+
+	if !strings.Contains(model.status, "房间内有玩家已断线") || !strings.Contains(model.status, "返回主界面") {
+		t.Fatalf("restart failure status should mention disconnected players and main menu action, got %q", model.status)
 	}
 }
 

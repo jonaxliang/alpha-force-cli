@@ -41,6 +41,12 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	if m.match.Outcome() != game.OutcomeActive {
+		switch msg.String() {
+		case "enter", "r", "R":
+			m.match = game.NewSoloMatch(m.settings.Nickname)
+			m.status = "已重新开始 Solo Mode。开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
+		}
 		m.status = soloOutcomeStatus(m.match.Outcome())
 		return m, nil
 	}
@@ -220,9 +226,12 @@ func (m Model) renderStatusPanel() []string {
 	)
 	if m.match.Outcome() != game.OutcomeActive {
 		lines = append(lines, settlementLines(m.match.Settlement(), m.match.LocalPlayer().ID)...)
+		lines = append(lines, hudGoodStyle.Render("重新开游戏：R 重开，Enter 重开，Esc 返回主界面。"))
+	}
+	if m.match.Outcome() == game.OutcomeActive {
+		lines = append(lines, "")
 	}
 	lines = append(lines,
-		"",
 		dashboardCombatTitleStyle.Render("COMBAT / 战斗反馈")+"  "+combatSummaryFromEvents(events, local.Health, local.Alive),
 		dashboardEventsTitleStyle.Render("EVENTS / 事件日志"),
 	)
