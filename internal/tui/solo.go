@@ -97,7 +97,7 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	mouse := tea.MouseEvent(msg)
 	arena := m.match.Map()
 	mapY := mouse.Y - m.soloMapOriginY() - tacticalMapGridOffsetY
-	mapX := (mouse.X - mapOriginX - tacticalMapGridOffsetX) / tacticalCellWidth
+	mapX := (mouse.X - mapOriginX - tacticalMapGridOffsetX) / m.matchMapCellWidth()
 	if mapX < 0 || mapY < 0 || mapX >= arena.Width || mapY >= arena.Height {
 		return m, nil
 	}
@@ -145,10 +145,8 @@ func (m Model) soloView() string {
 	for i := 0; i < lineCount; i++ {
 		if i < len(mapLines) {
 			b.WriteString(mapLines[i])
-		} else if m.useCompactMatchMap() {
-			b.WriteString(compactTacticalMapBlank(m.match.Map().Width))
 		} else {
-			b.WriteString(tacticalMapBlank(m.match.Map().Width))
+			b.WriteString(tacticalMapBlankForCellWidth(m.match.Map().Width, m.matchMapCellWidth()))
 		}
 		b.WriteString(hudMutedStyle.Render("  │  "))
 		if i < len(panelLines) {
@@ -178,14 +176,21 @@ func (m Model) renderMap() []string {
 		Kind:     tacticalUnitLocal,
 		Alive:    local.Alive,
 	})
+	cellWidth := m.matchMapCellWidth()
 	if !local.Alive {
-		if m.useCompactMatchMap() {
+		if cellWidth == compactTacticalCellWidth {
 			return renderCompactTacticalMapWithAlertOverlay(arena, m.match.Tracers(), units, localEliminatedMapText())
+		}
+		if cellWidth == expandedTacticalCellWidth {
+			return renderExpandedTacticalMapWithAlertOverlay(arena, m.match.Tracers(), units, localEliminatedMapText())
 		}
 		return renderTacticalMapWithAlertOverlay(arena, m.match.Tracers(), units, localEliminatedMapText())
 	}
-	if m.useCompactMatchMap() {
+	if cellWidth == compactTacticalCellWidth {
 		return renderCompactTacticalMapWithOverlay(arena, m.match.Tracers(), units, openingCountdownMapText(m.match.OpeningCountdownRemaining()))
+	}
+	if cellWidth == expandedTacticalCellWidth {
+		return renderExpandedTacticalMapWithOverlay(arena, m.match.Tracers(), units, openingCountdownMapText(m.match.OpeningCountdownRemaining()))
 	}
 	return renderTacticalMapWithOverlay(arena, m.match.Tracers(), units, openingCountdownMapText(m.match.OpeningCountdownRemaining()))
 }
@@ -206,6 +211,9 @@ func (m Model) renderStatusPanel() []string {
 		hudLabelStyle.Render("本地 Player: ")+local.Nickname,
 		fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 	)
+	if !m.useCompactMatchMap() {
+		lines = append(lines, "", dashboardAlertsTitleStyle.Render("提醒 / 态势"), "当前提示: "+m.status)
+	}
 	if !local.Alive {
 		lines = append(lines, hudBadStyle.Render("你已被淘汰，不能继续行动。按 Esc 返回主菜单，按 Ctrl+C 退出。"))
 	}
@@ -214,9 +222,9 @@ func (m Model) renderStatusPanel() []string {
 	}
 	unitLegend := "图例: ▲ 本地 Player | ☠ Computer Opponent"
 	tileLegend := "█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"
-	if m.useCompactMatchMap() {
+	if m.matchMapCellWidth() != tacticalCellWidth {
 		unitLegend = "图例: ▲你 ☠AI"
-		tileLegend = "█墙 ▰掩体 ×轨迹 !命中 K击杀 #阻挡"
+		tileLegend = "█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰"
 	}
 	lines = append(lines,
 		fmt.Sprintf("%s  瞄准: %s  淘汰数: %d", reloadLine(local), local.Aim.String(), local.Eliminations),

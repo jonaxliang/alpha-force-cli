@@ -266,6 +266,24 @@ func TestSoloModeViewCentersLargeTacticalMapAndShowsUnitOutline(t *testing.T) {
 	}
 }
 
+func TestWideSoloViewUsesExpandedMapCellsAndRightReminderPanel(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Nickname = "Ace"
+	model := NewModel(settings, nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 190, Height: 42})
+	model = updated.(Model)
+	model.screen = screenSolo
+	model.match = game.NewSoloMatch(settings.Nickname)
+
+	view := model.View()
+	for _, want := range []string{"███", "···", "提醒 / 态势", "当前提示"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("wide solo view missing expanded app UI element %q:\n%s", want, view)
+		}
+	}
+	assertNoRenderedLineWiderThan(t, view, 190)
+}
+
 func TestOnlineOpeningCountdownViewIsProminentAndHighlightsLocalPlayer(t *testing.T) {
 	model := NewModel(config.DefaultSettings(), nil)
 	model.screen = screenOnline

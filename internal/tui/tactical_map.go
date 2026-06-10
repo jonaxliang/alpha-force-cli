@@ -10,10 +10,11 @@ import (
 )
 
 const (
-	tacticalMapGridOffsetX   = 3
-	tacticalMapGridOffsetY   = 2
-	tacticalCellWidth        = 2
-	compactTacticalCellWidth = 1
+	tacticalMapGridOffsetX    = 3
+	tacticalMapGridOffsetY    = 2
+	tacticalCellWidth         = 2
+	compactTacticalCellWidth  = 1
+	expandedTacticalCellWidth = 3
 )
 
 type tacticalUnit struct {
@@ -118,6 +119,14 @@ func renderCompactTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tra
 	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, compactTacticalCellWidth, true)
 }
 
+func renderExpandedTacticalMapWithOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
+	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalOverlayStyle, expandedTacticalCellWidth, false)
+}
+
+func renderExpandedTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
+	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, expandedTacticalCellWidth, false)
+}
+
 func renderTacticalMapWithOverlayStyle(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string, overlayStyle lipgloss.Style, cellWidth int, compact bool) []string {
 	cells := make([][]tacticalCell, arena.Height)
 	for y := 0; y < arena.Height; y++ {
@@ -126,7 +135,7 @@ func renderTacticalMapWithOverlayStyle(arena game.Map, tracers []game.Tracer, un
 			position := game.Position{X: x, Y: y}
 			tile := arena.TileAt(position)
 			cells[y][x] = tacticalCell{
-				text:  tacticalTileText(tile, compact),
+				text:  tacticalTileText(tile, cellWidth),
 				style: tacticalTileStyle(tile, position),
 			}
 		}
@@ -209,23 +218,14 @@ func tacticalColumnLabel(index, width int) string {
 	return ""
 }
 
-func tacticalTileText(tile game.Tile, compact bool) string {
+func tacticalTileText(tile game.Tile, cellWidth int) string {
 	switch tile {
 	case game.TileWall:
-		if compact {
-			return "█"
-		}
-		return "██"
+		return strings.Repeat("█", cellWidth)
 	case game.TileHalfCover:
-		if compact {
-			return "▰"
-		}
-		return "▰▰"
+		return strings.Repeat("▰", cellWidth)
 	default:
-		if compact {
-			return "·"
-		}
-		return "··"
+		return strings.Repeat("·", cellWidth)
 	}
 }
 
@@ -357,10 +357,6 @@ func padTacticalText(text string, cellWidth int) string {
 	return text + strings.Repeat(" ", cellWidth-width)
 }
 
-func tacticalMapBlank(width int) string {
-	return strings.Repeat(" ", tacticalMapGridOffsetX+width*tacticalCellWidth)
-}
-
-func compactTacticalMapBlank(width int) string {
-	return strings.Repeat(" ", tacticalMapGridOffsetX+width*compactTacticalCellWidth)
+func tacticalMapBlankForCellWidth(width int, cellWidth int) string {
+	return strings.Repeat(" ", tacticalMapGridOffsetX+width*cellWidth)
 }

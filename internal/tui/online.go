@@ -111,7 +111,7 @@ func (m Model) onlineView() string {
 		return "Online Room Mode\n\n正在等待 Host snapshot..."
 	}
 
-	mapLines := renderOnlineMapForWidth(*m.onlineSnapshot, m.onlineLocalID, m.useCompactMatchMap())
+	mapLines := renderOnlineMapForCellWidth(*m.onlineSnapshot, m.onlineLocalID, m.matchMapCellWidth())
 	panelLines := m.renderOnlineStatusPanel()
 
 	var b strings.Builder
@@ -132,10 +132,8 @@ func (m Model) onlineView() string {
 	for i := 0; i < lineCount; i++ {
 		if i < len(mapLines) {
 			b.WriteString(mapLines[i])
-		} else if m.useCompactMatchMap() {
-			b.WriteString(compactTacticalMapBlank(m.onlineSnapshot.Map.Width))
 		} else {
-			b.WriteString(tacticalMapBlank(m.onlineSnapshot.Map.Width))
+			b.WriteString(tacticalMapBlankForCellWidth(m.onlineSnapshot.Map.Width, m.matchMapCellWidth()))
 		}
 		b.WriteString(hudMutedStyle.Render("  │  "))
 		if i < len(panelLines) {
@@ -151,6 +149,14 @@ func renderOnlineMap(snapshot game.OnlineSnapshot, localID string) []string {
 }
 
 func renderOnlineMapForWidth(snapshot game.OnlineSnapshot, localID string, compact bool) []string {
+	cellWidth := tacticalCellWidth
+	if compact {
+		cellWidth = compactTacticalCellWidth
+	}
+	return renderOnlineMapForCellWidth(snapshot, localID, cellWidth)
+}
+
+func renderOnlineMapForCellWidth(snapshot game.OnlineSnapshot, localID string, cellWidth int) []string {
 	arena := snapshot.Map
 	units := make([]tacticalUnit, 0, len(snapshot.Players)+len(snapshot.Computers))
 	localEliminated := false
@@ -178,13 +184,19 @@ func renderOnlineMapForWidth(snapshot game.OnlineSnapshot, localID string, compa
 		})
 	}
 	if localEliminated {
-		if compact {
+		if cellWidth == compactTacticalCellWidth {
 			return renderCompactTacticalMapWithAlertOverlay(arena, snapshot.Tracers, units, localEliminatedMapText())
+		}
+		if cellWidth == expandedTacticalCellWidth {
+			return renderExpandedTacticalMapWithAlertOverlay(arena, snapshot.Tracers, units, localEliminatedMapText())
 		}
 		return renderTacticalMapWithAlertOverlay(arena, snapshot.Tracers, units, localEliminatedMapText())
 	}
-	if compact {
+	if cellWidth == compactTacticalCellWidth {
 		return renderCompactTacticalMapWithOverlay(arena, snapshot.Tracers, units, openingCountdownMapText(snapshot.OpeningCountdownRemaining))
+	}
+	if cellWidth == expandedTacticalCellWidth {
+		return renderExpandedTacticalMapWithOverlay(arena, snapshot.Tracers, units, openingCountdownMapText(snapshot.OpeningCountdownRemaining))
 	}
 	return renderTacticalMapWithOverlay(arena, snapshot.Tracers, units, openingCountdownMapText(snapshot.OpeningCountdownRemaining))
 }
@@ -216,6 +228,9 @@ func (m Model) renderOnlineStatusPanel() []string {
 			hudLabelStyle.Render("Local: ")+local.Nickname,
 			fmt.Sprintf("生命值: %d/%d  弹药: %d/%d", local.Health, game.StartingHealth, local.AmmoCurrent, local.AmmoMax),
 		)
+		if !m.useCompactMatchMap() {
+			lines = append(lines, "", dashboardAlertsTitleStyle.Render("提醒 / 态势"), "当前提示: "+m.status)
+		}
 		if snapshot.OpeningCountdownRemaining > 0 {
 			lines = append(lines, hudWarnStyle.Render(openingCountdownPanelText(local.Nickname, snapshot.OpeningCountdownRemaining)))
 		}
@@ -231,9 +246,9 @@ func (m Model) renderOnlineStatusPanel() []string {
 	}
 	unitLegend := "图例: ▲ 你 | ● 其他 Player/Host | ☠ Computer Opponent"
 	tileLegend := "█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰"
-	if m.useCompactMatchMap() {
+	if m.matchMapCellWidth() != tacticalCellWidth {
 		unitLegend = "图例: ▲你 ●Player ☠AI"
-		tileLegend = "█墙 ▰掩体 ×轨迹 !命中 K击杀 #阻挡"
+		tileLegend = "█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰"
 	}
 	lines = append(lines,
 		"",

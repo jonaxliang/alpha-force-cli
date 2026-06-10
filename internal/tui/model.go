@@ -97,6 +97,9 @@ var (
 	dashboardPlayerTitleStyle = lipgloss.NewStyle().
 					Foreground(lipgloss.Color("#22D3EE")).
 					Bold(true)
+	dashboardAlertsTitleStyle = lipgloss.NewStyle().
+					Foreground(lipgloss.Color("#FACC15")).
+					Bold(true)
 	dashboardCombatTitleStyle = lipgloss.NewStyle().
 					Foreground(lipgloss.Color("#FB923C")).
 					Bold(true)
@@ -541,6 +544,16 @@ func centerBlock(view string, width int) string {
 
 func (m Model) useCompactMatchMap() bool {
 	return m.width > 0 && m.width <= m.appConfig.TUI.MinWidth
+}
+
+func (m Model) matchMapCellWidth() int {
+	if m.useCompactMatchMap() {
+		return compactTacticalCellWidth
+	}
+	if m.width >= 190 {
+		return expandedTacticalCellWidth
+	}
+	return tacticalCellWidth
 }
 
 func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
