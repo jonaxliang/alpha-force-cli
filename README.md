@@ -1,6 +1,17 @@
 # Alpha Force CLI
 
-**Language / 语言：** [中文](#中文) | [English](#english)
+<p align="center">
+  <a href="https://github.com/jonaxliang/alpha-force-cli/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/jonaxliang/alpha-force-cli?style=flat-square"></a>
+  <a href="https://github.com/jonaxliang/alpha-force-cli/actions/workflows/release.yml"><img alt="Release workflow" src="https://img.shields.io/github/actions/workflow/status/jonaxliang/alpha-force-cli/release.yml?label=release&style=flat-square"></a>
+  <a href="go.mod"><img alt="Go version" src="https://img.shields.io/badge/go-1.24.2+-00ADD8?style=flat-square&logo=go"></a>
+</p>
+
+<p align="center">
+  <a href="#中文">中文</a> ·
+  <a href="#english">English</a> ·
+  <a href="https://github.com/jonaxliang/alpha-force-cli/releases/latest">Download</a> ·
+  <a href="#截图">Screenshots</a>
+</p>
 
 ## 中文
 
@@ -8,7 +19,14 @@ Alpha Force CLI 是一款使用 Go 和 Bubble Tea 构建的终端战术射击游
 
 > 当前项目处于可玩原型阶段，已覆盖一局完整 Solo Mode 和双人 LAN 房间流程。
 
-[Switch to English](#english)
+### 项目概览
+
+| 项目 | 说明 |
+| --- | --- |
+| 游戏类型 | 终端上帝视角战术射击 |
+| 主要模式 | `Solo Mode`、LAN `Online Room Mode` |
+| 联机规则 | Host-authoritative，客户端只发送输入 |
+| 推荐下载 | [GitHub Releases](https://github.com/jonaxliang/alpha-force-cli/releases/latest) |
 
 ### 截图
 
@@ -45,7 +63,7 @@ go run -buildvcs=false ./scripts/render_readme_screenshots.go
 
 ### 下载
 
-不想本地构建的话，可以到 [GitHub Releases](https://github.com/jonaxliang/alpha-force-cli/releases) 下载已经打包好的版本。进入最新 Release 后，按自己的系统选择对应文件：
+不想本地构建的话，可以到 [GitHub Releases](https://github.com/jonaxliang/alpha-force-cli/releases/latest) 下载已经打包好的版本。进入最新 Release 后，按自己的系统选择对应文件：
 
 - macOS：下载 `.tar.gz` 包，解压后运行 `alpha-force`。
 - Windows：下载 `.zip` 包，解压后运行 `alpha-force.exe`。
@@ -183,7 +201,14 @@ Alpha Force CLI is a terminal tactical shooter built with Go and Bubble Tea. It 
 
 > The project is currently a playable prototype with a complete Solo Mode match flow and a two-player LAN room flow.
 
-[切换到中文](#中文)
+### At a Glance
+
+| Item | Description |
+| --- | --- |
+| Genre | Terminal top-down tactical shooter |
+| Main modes | `Solo Mode`, LAN `Online Room Mode` |
+| Multiplayer model | Host-authoritative; clients only send input |
+| Recommended download | [GitHub Releases](https://github.com/jonaxliang/alpha-force-cli/releases/latest) |
 
 ### Screenshots
 
@@ -220,7 +245,7 @@ go run -buildvcs=false ./scripts/render_readme_screenshots.go
 
 ### Download
 
-If you do not want to build locally, download a packaged build from [GitHub Releases](https://github.com/jonaxliang/alpha-force-cli/releases). Open the latest Release and choose the file for your system:
+If you do not want to build locally, download a packaged build from [GitHub Releases](https://github.com/jonaxliang/alpha-force-cli/releases/latest). Open the latest Release and choose the file for your system:
 
 - macOS: download the `.tar.gz` archive, extract it, and run `alpha-force`.
 - Windows: download the `.zip` archive, extract it, and run `alpha-force.exe`.
