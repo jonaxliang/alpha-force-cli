@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"alpha-force-cli/internal/i18n"
 )
 
 func withUserConfigDir(t *testing.T) string {
@@ -43,6 +45,9 @@ func TestLoadUsesDefaultsWhenSettingsFileDoesNotExist(t *testing.T) {
 	if settings.MouseInput {
 		t.Fatal("mouse input should default to false")
 	}
+	if settings.Language != i18n.LanguageChinese {
+		t.Fatalf("default language = %q, want Chinese", settings.Language)
+	}
 	if settings.SetupComplete {
 		t.Fatal("missing settings file should require first-run setup")
 	}
@@ -78,6 +83,7 @@ func TestSaveAndLoadRoundTripSettings(t *testing.T) {
 		Nickname:      "Nova",
 		DefaultPort:   8888,
 		MouseInput:    true,
+		Language:      i18n.LanguageEnglish,
 		SetupComplete: true,
 	}
 
@@ -124,6 +130,9 @@ func TestLoadFallsBackToDefaultsForCorruptSettingsFile(t *testing.T) {
 	if got.MouseInput {
 		t.Fatal("fallback mouse input should default to false")
 	}
+	if got.Language != i18n.LanguageChinese {
+		t.Fatalf("fallback language = %q, want Chinese", got.Language)
+	}
 }
 
 func TestLoadTreatsExistingSettingsWithoutSetupFlagAsComplete(t *testing.T) {
@@ -144,5 +153,29 @@ func TestLoadTreatsExistingSettingsWithoutSetupFlagAsComplete(t *testing.T) {
 	}
 	if !got.SetupComplete {
 		t.Fatalf("legacy settings should be treated as setup complete: %+v", got)
+	}
+	if got.Language != i18n.LanguageChinese {
+		t.Fatalf("legacy language = %q, want Chinese default", got.Language)
+	}
+}
+
+func TestLoadNormalizesUnsupportedLanguageToChinese(t *testing.T) {
+	withUserConfigDir(t)
+
+	path := expectedSettingsPath(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatalf("creating config dir: %v", err)
+	}
+	data := []byte(`{"nickname":"Nova","default_port":7778,"language":"pirate","setup_complete":true}`)
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("writing settings file: %v", err)
+	}
+
+	got, err := Load()
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if got.Language != i18n.LanguageChinese {
+		t.Fatalf("unsupported language normalized to %q, want Chinese", got.Language)
 	}
 }

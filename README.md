@@ -52,7 +52,7 @@ go run -buildvcs=false ./scripts/render_readme_screenshots.go
 - Basic Rifle：25 damage、8 rounds、0.4 秒冷却、1.5 秒装弹。
 - 轻量 Cover AI：Computer Opponents 会寻找 Half Cover、射击、装弹和重新定位。
 - 战术地图 HUD：显示墙体、半掩体、玩家、AI、射击轨迹、事件日志和战后结算。
-- 本地设置：保存昵称、默认端口和鼠标输入偏好。
+- 本地设置：保存昵称、默认端口、鼠标输入偏好和界面语言。
 
 ### 运行要求
 
@@ -147,6 +147,7 @@ Host 选择 `Create Room` 后，把界面显示的局域网 IPv4 和端口发给
 - Nickname
 - Default Port
 - Mouse Input
+- Language
 
 项目默认值定义在 `internal/config/defaults.yaml`，构建时会嵌入二进制。
 
@@ -234,7 +235,7 @@ go run -buildvcs=false ./scripts/render_readme_screenshots.go
 - Basic Rifle: 25 damage, 8 rounds, 0.4 second cooldown, 1.5 second reload.
 - Lightweight Cover AI: Computer Opponents search for Half Cover, shoot, reload, and reposition.
 - Tactical map HUD: shows walls, half cover, players, AI, bullet trails, event logs, and end-of-match results.
-- Local settings: saves nickname, default port, and mouse input preference.
+- Local settings: saves nickname, default port, mouse input preference, and interface language.
 
 ### Requirements
 
@@ -329,6 +330,7 @@ Local settings are saved under the operating system user config directory at `Al
 - Nickname
 - Default Port
 - Mouse Input
+- Language
 
 Default project values are defined in `internal/config/defaults.yaml` and embedded into the binary at build time.
 

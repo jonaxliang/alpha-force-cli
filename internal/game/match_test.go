@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"alpha-force-cli/internal/game"
+	"alpha-force-cli/internal/i18n"
 )
 
 func TestLocalPlayerMovementBlockedByWallAndHalfCover(t *testing.T) {
@@ -857,6 +858,35 @@ func TestCombatEventsUseChineseActionableCopy(t *testing.T) {
 	}
 	if !containsEvent(match.Events(), "Ace 淘汰 AI-1。") {
 		t.Fatalf("events missing Chinese elimination copy: %+v", match.Events())
+	}
+}
+
+func TestCombatEventsUseEnglishWhenMatchLanguageIsEnglish(t *testing.T) {
+	match := game.NewMatchWithLanguage(testArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2, i18n.LanguageEnglish)
+	match.SetLocalAim(game.DirectionEast)
+
+	match.FireLocal()
+	if !containsEvent(match.Events(), "Ace hit AI-1 for 25 damage.") {
+		t.Fatalf("events missing English hit copy: %+v", match.Events())
+	}
+	if containsEvent(match.Events(), "Ace 命中 AI-1，造成 25 伤害。") {
+		t.Fatalf("English match should not emit Chinese hit copy: %+v", match.Events())
+	}
+
+	for i := 0; i < 3; i++ {
+		match.Tick(game.BasicRifleCooldown)
+		match.FireLocal()
+	}
+	if !containsEvent(match.Events(), "Ace eliminated AI-1.") {
+		t.Fatalf("events missing English elimination copy: %+v", match.Events())
 	}
 }
 

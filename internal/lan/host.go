@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"alpha-force-cli/internal/game"
+	"alpha-force-cli/internal/i18n"
 )
 
 const maxLobbyPlayers = 8
@@ -27,6 +28,7 @@ type Host struct {
 	clients             map[*hostClient]string
 	started             bool
 	match               *game.OnlineMatch
+	language            i18n.Language
 	nextID              int
 	disconnectDeadlines map[string]time.Time
 }
@@ -37,6 +39,10 @@ type hostClient struct {
 }
 
 func StartHost(port int, nickname string) (*Host, error) {
+	return StartHostWithLanguage(port, nickname, i18n.LanguageChinese)
+}
+
+func StartHostWithLanguage(port int, nickname string, language i18n.Language) (*Host, error) {
 	if port < 0 || port > 65535 {
 		return nil, fmt.Errorf("port must be from 0 to 65535")
 	}
@@ -56,6 +62,7 @@ func StartHost(port int, nickname string) (*Host, error) {
 			Host:     true,
 		}},
 		clients:             make(map[*hostClient]string),
+		language:            i18n.NormalizeLanguage(language),
 		nextID:              1,
 		disconnectDeadlines: make(map[string]time.Time),
 	}
@@ -164,7 +171,7 @@ func (h *Host) newMatchLocked() (*game.OnlineMatch, error) {
 	for _, player := range h.players {
 		matchPlayers = append(matchPlayers, game.OnlinePlayer{ID: player.ID, Nickname: player.Nickname})
 	}
-	return game.NewOnlineMatch(game.PresetMap(), matchPlayers)
+	return game.NewOnlineMatchWithLanguage(game.PresetMap(), matchPlayers, h.language)
 }
 
 func (h *Host) validateRestartRoomLocked() error {

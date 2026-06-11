@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"time"
 
+	"alpha-force-cli/internal/i18n"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -21,6 +23,7 @@ type DefaultsConfig struct {
 	Nickname   string `yaml:"nickname"`
 	Port       int    `yaml:"port"`
 	MouseInput bool   `yaml:"mouse_input"`
+	Language   string `yaml:"language"`
 }
 
 type TUIConfig struct {
@@ -60,6 +63,7 @@ func NormalizeAppConfig(cfg AppConfig) AppConfig {
 	if cfg.Defaults.Port <= 0 || cfg.Defaults.Port > 65535 {
 		cfg.Defaults.Port = hardcoded.Defaults.Port
 	}
+	cfg.Defaults.Language = string(i18n.NormalizeLanguage(i18n.Language(cfg.Defaults.Language)))
 	if cfg.TUI.MinWidth <= 0 {
 		cfg.TUI.MinWidth = hardcoded.TUI.MinWidth
 	}
@@ -86,6 +90,7 @@ func hardcodedAppConfig() AppConfig {
 			Nickname:   "Player",
 			Port:       DefaultPort,
 			MouseInput: false,
+			Language:   string(i18n.LanguageChinese),
 		},
 		TUI: TUIConfig{
 			MinWidth:  100,

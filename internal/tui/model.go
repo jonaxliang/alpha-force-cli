@@ -11,6 +11,7 @@ import (
 
 	"alpha-force-cli/internal/config"
 	"alpha-force-cli/internal/game"
+	"alpha-force-cli/internal/i18n"
 	"alpha-force-cli/internal/lan"
 )
 
@@ -190,14 +191,21 @@ func NewModelWithConfig(settings config.Settings, warnings []string, appConfig c
 	input := textinput.New()
 	configureTextInput(&input, 32)
 	appConfig = config.NormalizeAppConfig(appConfig)
+	settings.Language = i18n.NormalizeLanguage(settings.Language)
 	screen := screenMenu
 	status := "选择模式，或打开本地设置。"
+	if settings.Language.IsEnglish() {
+		status = "Choose a mode or open local settings."
+	}
 	if !settings.SetupComplete {
 		input.SetValue(settings.Nickname)
 		input.CursorEnd()
 		input.Focus()
 		screen = screenFirstRunNickname
 		status = "首次启动，请先设置本机玩家昵称。"
+		if settings.Language.IsEnglish() {
+			status = "First launch: set your local player nickname."
+		}
 	}
 
 	return Model{
@@ -241,14 +249,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case saveSettingsMsg:
 		if msg.err != nil {
-			m.status = "本地设置保存失败：" + msg.err.Error() + "。请检查配置目录权限后重试。"
+			m.status = m.tr("本地设置保存失败："+msg.err.Error()+"。请检查配置目录权限后重试。", "Failed to save local settings: "+msg.err.Error()+". Check config directory permissions and retry.")
 			return m, nil
 		}
-		m.status = "本地设置已保存，下次启动会自动加载。"
+		m.status = m.tr("本地设置已保存，下次启动会自动加载。", "Local settings saved. They will load automatically next time.")
 		return m, nil
 	case hostStartedMsg:
 		if msg.err != nil {
-			m.status = "房间创建失败：" + msg.err.Error() + "。请检查端口是否被占用，或在本地设置中更换默认端口。"
+			m.status = m.tr("房间创建失败："+msg.err.Error()+"。请检查端口是否被占用，或在本地设置中更换默认端口。", "Failed to create room: "+msg.err.Error()+". Check whether the port is occupied, or change the default port in Settings.")
 			return m, nil
 		}
 		m.host = msg.host
@@ -262,14 +270,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lobby = msg.state
 		m.screen = screenLobby
 		if m.hostLANIPv4 != "" {
-			m.status = fmt.Sprintf("房间已创建：%s:%d。把这个局域网 IPv4 和端口发给其他玩家。", m.hostLANIPv4, msg.host.Port())
+			m.status = fmt.Sprintf(m.tr("房间已创建：%s:%d。把这个局域网 IPv4 和端口发给其他玩家。", "Room created at %s:%d. Share this LAN IPv4 and port with other players."), m.hostLANIPv4, msg.host.Port())
 		} else {
-			m.status = fmt.Sprintf("房间已创建，端口 %d。未找到局域网 IPv4，请检查网络连接或用系统网络设置查看本机 IP。", msg.host.Port())
+			m.status = fmt.Sprintf(m.tr("房间已创建，端口 %d。未找到局域网 IPv4，请检查网络连接或用系统网络设置查看本机 IP。", "Room created on port %d. No LAN IPv4 was found; check your network connection or system network settings."), msg.host.Port())
 		}
 		return m, pollLobbyEvents(msg.host.Events(), msg.host.Done(), m.lobbyGeneration)
 	case clientJoinedMsg:
 		if msg.err != nil {
-			m.status = "加入房间失败：" + msg.err.Error() + "。请检查 Host IP、端口，以及 Host 是否已经创建房间。"
+			m.status = m.tr("加入房间失败："+msg.err.Error()+"。请检查 Host IP、端口，以及 Host 是否已经创建房间。", "Failed to join room: "+msg.err.Error()+". Check Host IP, port, and whether the Host has created a room.")
 			return m, nil
 		}
 		m.client = msg.client
@@ -278,7 +286,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lobbyGeneration++
 		m.lobby = lan.LobbyState{}
 		m.screen = screenLobby
-		m.status = "已连接到房间，正在等待 Host Player 开始。"
+		m.status = m.tr("已连接到房间，正在等待 Host Player 开始。", "Connected to room. Waiting for the Host Player to start.")
 		return m, pollLobbyEvents(msg.client.Events(), msg.client.Done(), m.lobbyGeneration)
 	case lobbyEventMsg:
 		if (m.screen != screenLobby && m.screen != screenOnline) || msg.generation != m.lobbyGeneration {
@@ -294,7 +302,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.lobbyGeneration++
 				return m, nil
 			}
-			m.status = "网络消息异常：" + msg.event.Err.Error()
+			m.status = m.tr("网络消息异常："+msg.event.Err.Error(), "Network message error: "+msg.event.Err.Error())
 			return m, m.pollActiveLobby()
 		}
 		if msg.event.State.Players != nil {
@@ -309,21 +317,21 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.onlineLocalID = "host"
 			}
 			m.screen = screenOnline
-			m.status = "Online 对局运行中，正在渲染 Host snapshot。"
+			m.status = m.tr("Online 对局运行中，正在渲染 Host snapshot。", "Online match running. Rendering Host snapshot.")
 			if msg.event.Snapshot.OpeningCountdownRemaining > 0 {
-				m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+				m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 			}
 		} else if m.lobbyRole == lobbyRoleHost {
 			if m.lobby.Started {
-				m.status = "对局已开始，正在等待 Host snapshot。"
+				m.status = m.tr("对局已开始，正在等待 Host snapshot。", "Match started. Waiting for Host snapshot.")
 			} else {
-				m.status = "Lobby 已更新。准备好后按 Enter 或 S 开始。"
+				m.status = m.tr("Lobby 已更新。准备好后按 Enter 或 S 开始。", "Lobby updated. Press Enter or S when ready to start.")
 			}
 		} else {
 			if m.lobby.Started {
-				m.status = "对局已开始，正在等待 Host snapshot。"
+				m.status = m.tr("对局已开始，正在等待 Host snapshot。", "Match started. Waiting for Host snapshot.")
 			} else {
-				m.status = "Lobby 已更新，正在等待 Host Player 开始。"
+				m.status = m.tr("Lobby 已更新，正在等待 Host Player 开始。", "Lobby updated. Waiting for Host Player to start.")
 			}
 		}
 		cmd := m.pollActiveLobby()
@@ -334,7 +342,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case lobbyClosedMsg:
 		if (m.screen == screenLobby || m.screen == screenOnline) && msg.generation == m.lobbyGeneration {
 			m.screen = screenMenu
-			m.status = "Online 房间已关闭。"
+			m.status = m.tr("Online 房间已关闭。", "Online room closed.")
 		}
 		return m, nil
 	case tea.KeyMsg:
@@ -373,7 +381,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if m.match.OpeningCountdownRemaining() > 0 {
-			m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+			m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 		}
 		return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
 	case tea.MouseMsg:
@@ -395,9 +403,9 @@ func isHostDisconnectedError(err error) bool {
 
 func (m Model) hostDisconnectedStatus() string {
 	if m.screen == screenOnline || m.onlineSnapshot != nil || m.lobby.Started {
-		return "Host 在对局中断开连接。Online 房间已结束；按 Esc 返回主菜单。"
+		return m.tr("Host 在对局中断开连接。Online 房间已结束；按 Esc 返回主菜单。", "Host disconnected during the match. The Online room has ended; press Esc to return to the main menu.")
 	}
-	return "Host 在对局开始前断开连接。Lobby 已关闭；按 Esc 返回主菜单。"
+	return m.tr("Host 在对局开始前断开连接。Lobby 已关闭；按 Esc 返回主菜单。", "Host disconnected before the match started. The Lobby is closed; press Esc to return to the main menu.")
 }
 
 func (m Model) View() string {
@@ -409,22 +417,22 @@ func (m Model) View() string {
 		return m.menuView()
 	}
 	if m.screen == screenFirstRunNickname {
-		return m.panelView(m.editorView("首次设置", "玩家昵称", "输入 1-32 个字符的玩家昵称；之后可在本地设置中修改。"))
+		return m.panelView(m.editorView(m.tr("首次设置", "First Setup"), m.tr("玩家昵称", "Player Nickname"), m.tr("输入 1-32 个字符的玩家昵称；之后可在本地设置中修改。", "Enter a 1-32 character player nickname. You can change it later in Settings.")))
 	}
 	if m.screen == screenSettings {
 		return m.panelView(m.settingsView())
 	}
 	if m.screen == screenEditNickname {
-		return m.panelView(m.editorView("本地设置", "当前昵称", "输入 1-32 个字符的玩家昵称。"))
+		return m.panelView(m.editorView(m.tr("本地设置", "Settings"), m.tr("当前昵称", "Current Nickname"), m.tr("输入 1-32 个字符的玩家昵称。", "Enter a 1-32 character player nickname.")))
 	}
 	if m.screen == screenEditPort {
-		return m.panelView(m.editorView("本地设置", "默认端口", "输入 1-65535 之间的 LAN 房间端口。"))
+		return m.panelView(m.editorView(m.tr("本地设置", "Settings"), m.tr("默认端口", "Default Port"), m.tr("输入 1-65535 之间的 LAN 房间端口。", "Enter a LAN room port from 1 to 65535.")))
 	}
 	if m.screen == screenJoinHost {
-		return m.panelView(m.editorView("加入房间", "Host IP", "输入 Host Player 的局域网 IP，例如 192.168.1.20。"))
+		return m.panelView(m.editorView(m.tr("加入房间", "Join Room"), "Host IP", m.tr("输入 Host Player 的局域网 IP，以 Host Lobby 显示为准。", "Enter the Host Player's LAN IP shown in the Host Lobby.")))
 	}
 	if m.screen == screenJoinPort {
-		return m.panelView(m.editorView("加入房间", "Host Port", "确认 Host Player 开放的 LAN 房间端口。"))
+		return m.panelView(m.editorView(m.tr("加入房间", "Join Room"), "Host Port", m.tr("确认 Host Player 开放的 LAN 房间端口。", "Confirm the LAN room port opened by the Host Player.")))
 	}
 	if m.screen == screenLobby {
 		return m.panelView(m.lobbyView())
@@ -433,7 +441,7 @@ func (m Model) View() string {
 	var b strings.Builder
 	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
-	b.WriteString(menuSubtitleStyle.Render("战术地图 / 半实时 PvPvE"))
+	b.WriteString(menuSubtitleStyle.Render(m.tr("战术地图 / 半实时 PvPvE", "Tactical map / semi-real-time PvPvE")))
 	b.WriteString("\n\n")
 
 	if len(m.warnings) > 0 {
@@ -458,15 +466,15 @@ func (m Model) View() string {
 	if m.screen == screenSolo {
 		b.WriteString(dashboardControlsTitleStyle.Render("CONTROLS / 操作"))
 		b.WriteString("  ")
-		b.WriteString(hudGoodStyle.Render("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 返回主菜单  Ctrl+C 退出"))
+		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 返回主菜单  Ctrl+C 退出", "WASD move  Q/E aim  Space/F fire  R reload  Esc main menu  Ctrl+C quit")))
 	} else if m.screen == screenOnline {
 		b.WriteString(dashboardControlsTitleStyle.Render("CONTROLS / 操作"))
 		b.WriteString("  ")
-		b.WriteString(hudGoodStyle.Render("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 离开房间  Ctrl+C 退出"))
+		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 离开房间  Ctrl+C 退出", "WASD move  Q/E aim  Space/F fire  R reload  Esc leave room  Ctrl+C quit")))
 	} else if m.screen == screenLobby {
-		b.WriteString("操作：Host 按 Enter 或 S 开始，Esc 返回主菜单，Ctrl+C 退出。")
+		b.WriteString(m.tr("操作：Host 按 Enter 或 S 开始，Esc 返回主菜单，Ctrl+C 退出。", "Controls: Host presses Enter or S to start, Esc returns to main menu, Ctrl+C quits."))
 	} else {
-		b.WriteString("操作：↑/↓ 或 j/k 移动选择，Enter 确认，Esc 返回，Q 退出。")
+		b.WriteString(m.tr("操作：↑/↓ 或 j/k 移动选择，Enter 确认，Esc 返回，Q 退出。", "Controls: ↑/↓ or j/k to choose, Enter confirms, Esc goes back, Q quits."))
 	}
 	view := b.String()
 	if m.screen == screenSolo || m.screen == screenOnline {
@@ -479,7 +487,7 @@ func (m Model) panelView(body string) string {
 	var b strings.Builder
 	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
-	b.WriteString(menuSubtitleStyle.Render("战术终端 / LAN PvPvE"))
+	b.WriteString(menuSubtitleStyle.Render(m.tr("战术终端 / LAN PvPvE", "Tactical terminal / LAN PvPvE")))
 	b.WriteString("\n\n")
 	if len(m.warnings) > 0 {
 		for _, warning := range m.warnings {
@@ -505,15 +513,15 @@ func (m Model) panelHelp() string {
 	switch m.screen {
 	case screenLobby:
 		if m.lobbyRole == lobbyRoleHost {
-			return "Enter/S 开始对局    Esc 关闭房间    Ctrl+C 退出"
+			return m.tr("Enter/S 开始对局    Esc 关闭房间    Ctrl+C 退出", "Enter/S start match    Esc close room    Ctrl+C quit")
 		}
-		return "等待 Host Player 开始    Esc 返回主菜单    Ctrl+C 退出"
+		return m.tr("等待 Host Player 开始    Esc 返回主菜单    Ctrl+C 退出", "Waiting for Host Player    Esc main menu    Ctrl+C quit")
 	case screenFirstRunNickname:
-		return "Enter 保存并进入主菜单    Ctrl+C 退出"
+		return m.tr("Enter 保存并进入主菜单    Ctrl+C 退出", "Enter save and open main menu    Ctrl+C quit")
 	case screenEditNickname, screenEditPort, screenJoinHost, screenJoinPort:
-		return "Enter 确认    Esc 取消"
+		return m.tr("Enter 确认    Esc 取消", "Enter confirm    Esc cancel")
 	default:
-		return "↑/↓ 或 j/k 选择    Enter 确认    Esc 返回    Q 退出"
+		return m.tr("↑/↓ 或 j/k 选择    Enter 确认    Esc 返回    Q 退出", "↑/↓ or j/k choose    Enter confirm    Esc back    Q quit")
 	}
 }
 
@@ -567,18 +575,18 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		switch menuItems()[m.menuCursor] {
 		case "Solo Mode":
-			m.match = game.NewSoloMatch(m.settings.Nickname)
+			m.match = game.NewSoloMatchWithLanguage(m.settings.Nickname, m.language())
 			m.screen = screenSolo
-			m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+			m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
 		case "Create Room":
-			m.status = fmt.Sprintf("正在端口 %d 创建房间...", m.settings.DefaultPort)
-			return m, startHostCmd(m.settings.DefaultPort, m.settings.Nickname)
+			m.status = fmt.Sprintf(m.tr("正在端口 %d 创建房间...", "Creating room on port %d..."), m.settings.DefaultPort)
+			return m, startHostCmd(m.settings.DefaultPort, m.settings.Nickname, m.language())
 		case "Join Room":
 			m.startEditor(screenJoinHost, "127.0.0.1", 64)
 		case "Local Settings":
 			m.screen = screenSettings
-			m.status = "编辑昵称、默认端口或鼠标输入偏好。"
+			m.status = m.tr("编辑昵称、默认端口、鼠标输入或语言。", "Edit nickname, default port, mouse input, or language.")
 		case "Quit":
 			return m, tea.Quit
 		}
@@ -592,7 +600,7 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc", "left", "h":
 		m.screen = screenMenu
-		m.status = "已返回主菜单。"
+		m.status = m.tr("已返回主菜单。", "Returned to main menu.")
 	case "up", "k":
 		m.settingsCursor = moveCursor(m.settingsCursor, -1, len(settingsItems()))
 	case "down", "j":
@@ -606,13 +614,20 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "Mouse Input":
 			m.settings.MouseInput = !m.settings.MouseInput
 			if m.settings.MouseInput {
-				m.status = "Mouse input preference enabled."
+				m.status = m.tr("鼠标输入已开启。", "Mouse input preference enabled.")
 				return m, tea.EnableMouseCellMotion
 			}
-			m.status = "Mouse input preference disabled."
+			m.status = m.tr("鼠标输入已关闭。", "Mouse input preference disabled.")
 			return m, tea.DisableMouse
+		case "Language":
+			m.settings.Language = m.settings.Language.Toggle()
+			if m.settings.Language.IsEnglish() {
+				m.status = "Language switched to English. Choose Save Settings to persist it."
+			} else {
+				m.status = "语言已切换为中文。选择保存设置后会持久化。"
+			}
 		case "Save Settings":
-			m.status = "Saving settings..."
+			m.status = m.tr("正在保存设置...", "Saving settings...")
 			return m, saveSettings(m.settings)
 		case "Reset Settings":
 			disableMouse := m.settings.MouseInput
@@ -627,7 +642,7 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, saveSettings(m.settings)
 		case "Back":
 			m.screen = screenMenu
-			m.status = "已返回主菜单。"
+			m.status = m.tr("已返回主菜单。", "Returned to main menu.")
 		}
 	}
 	return m, nil
@@ -639,7 +654,7 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc":
 		if m.screen == screenFirstRunNickname {
-			m.status = "首次启动需要确认本机玩家昵称；也可以按 Ctrl+C 退出。"
+			m.status = m.tr("首次启动需要确认本机玩家昵称；也可以按 Ctrl+C 退出。", "First launch requires a local player nickname. Press Ctrl+C to quit.")
 			return m, nil
 		}
 		m.input.Blur()
@@ -648,46 +663,46 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		} else {
 			m.screen = screenSettings
 		}
-		m.status = "已取消编辑。"
+		m.status = m.tr("已取消编辑。", "Edit cancelled.")
 		return m, nil
 	case "enter":
 		value := strings.TrimSpace(m.input.Value())
 		switch m.screen {
 		case screenFirstRunNickname:
 			if value == "" {
-				m.status = "昵称不能为空，请输入 1-32 个字符。"
+				m.status = m.tr("昵称不能为空，请输入 1-32 个字符。", "Nickname cannot be empty. Enter 1-32 characters.")
 				return m, nil
 			}
 			m.settings.Nickname = value
 			m.settings.SetupComplete = true
 			m.input.Blur()
 			m.screen = screenMenu
-			m.status = "昵称已保存。现在可以选择 Solo Mode 或 Online Room Mode。"
+			m.status = m.tr("昵称已保存。现在可以选择 Solo Mode 或 Online Room Mode。", "Nickname saved. You can now choose Solo Mode or Online Room Mode.")
 			return m, saveSettings(m.settings)
 		case screenEditNickname:
 			if value == "" {
-				m.status = "昵称不能为空，请输入 1-32 个字符。"
+				m.status = m.tr("昵称不能为空，请输入 1-32 个字符。", "Nickname cannot be empty. Enter 1-32 characters.")
 				return m, nil
 			}
 			m.settings.Nickname = value
 			m.input.Blur()
 			m.screen = screenSettings
-			m.status = "昵称已更新。选择保存设置后会持久化。"
+			m.status = m.tr("昵称已更新。选择保存设置后会持久化。", "Nickname updated. Choose Save Settings to persist it.")
 			return m, nil
 		case screenEditPort:
 			port, err := strconv.Atoi(value)
 			if err != nil || port <= 0 || port > 65535 {
-				m.status = "默认端口必须是 1 到 65535 之间的数字。"
+				m.status = m.tr("默认端口必须是 1 到 65535 之间的数字。", "Default port must be a number from 1 to 65535.")
 				return m, nil
 			}
 			m.settings.DefaultPort = port
 			m.input.Blur()
 			m.screen = screenSettings
-			m.status = "默认端口已更新。选择保存设置后会持久化。"
+			m.status = m.tr("默认端口已更新。选择保存设置后会持久化。", "Default port updated. Choose Save Settings to persist it.")
 			return m, nil
 		case screenJoinHost:
 			if value == "" {
-				m.status = "必须输入 Host IP。请输入 Host Player 的局域网 IP，例如 192.168.1.20。"
+				m.status = m.tr("必须输入 Host IP。请输入 Host Lobby 显示的局域网 IP。", "Host IP is required. Enter the LAN IP shown in the Host Lobby.")
 				return m, nil
 			}
 			m.joinHost = value
@@ -696,11 +711,11 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case screenJoinPort:
 			port, err := strconv.Atoi(value)
 			if err != nil || port <= 0 || port > 65535 {
-				m.status = "Host 端口必须是 1 到 65535 之间的数字。"
+				m.status = m.tr("Host 端口必须是 1 到 65535 之间的数字。", "Host port must be a number from 1 to 65535.")
 				return m, nil
 			}
 			m.input.Blur()
-			m.status = fmt.Sprintf("正在连接 %s:%d...", m.joinHost, port)
+			m.status = fmt.Sprintf(m.tr("正在连接 %s:%d...", "Connecting to %s:%d..."), m.joinHost, port)
 			return m, joinRoomCmd(m.joinHost, port, m.settings.Nickname)
 		}
 	}
@@ -716,25 +731,16 @@ func (m *Model) startEditor(next screen, value string, limit int) {
 	m.input.CursorEnd()
 	m.input.Focus()
 	m.screen = next
-	m.status = "按 Enter 确认，按 Esc 取消。"
+	m.status = m.tr("按 Enter 确认，按 Esc 取消。", "Press Enter to confirm, Esc to cancel.")
 }
 
 func (m Model) menuView() string {
-	items := []struct {
-		label string
-		desc  string
-	}{
-		{label: "单人模式", desc: "离线进入预设地图，对抗电脑敌人"},
-		{label: "创建房间", desc: fmt.Sprintf("作为 Host 在端口 %d 开启 LAN 房间", m.settings.DefaultPort)},
-		{label: "加入房间", desc: "输入 Host IP 和端口，加入局域网房间"},
-		{label: "本地设置", desc: "修改昵称、端口和鼠标输入偏好"},
-		{label: "退出", desc: "关闭 Alpha Force"},
-	}
+	items := m.mainMenuItems()
 
 	var b strings.Builder
 	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
-	b.WriteString(menuSubtitleStyle.Render("战术终端 / LAN PvPvE"))
+	b.WriteString(menuSubtitleStyle.Render(m.tr("战术终端 / LAN PvPvE", "Tactical terminal / LAN PvPvE")))
 	b.WriteString("\n\n")
 	if len(m.warnings) > 0 {
 		for _, warning := range m.warnings {
@@ -743,7 +749,7 @@ func (m Model) menuView() string {
 		}
 		b.WriteByte('\n')
 	}
-	b.WriteString(menuSectionStyle.Render("主菜单"))
+	b.WriteString(menuSectionStyle.Render(m.tr("主菜单", "Main Menu")))
 	b.WriteString("\n\n")
 	for i, item := range items {
 		active := i == m.menuCursor
@@ -760,11 +766,11 @@ func (m Model) menuView() string {
 		b.WriteByte('\n')
 	}
 	b.WriteString("\n")
-	b.WriteString(menuMetaStyle.Render(fmt.Sprintf("当前玩家：%s   默认端口：%d   鼠标输入：%s", m.settings.Nickname, m.settings.DefaultPort, onOffCN(m.settings.MouseInput))))
+	b.WriteString(menuMetaStyle.Render(fmt.Sprintf(m.tr("当前玩家：%s   默认端口：%d   鼠标输入：%s   语言：%s", "Current player: %s   Default port: %d   Mouse input: %s   Language: %s"), m.settings.Nickname, m.settings.DefaultPort, m.onOff(m.settings.MouseInput), m.language().DisplayName())))
 	b.WriteString("\n\n")
 	b.WriteString(menuStatusStyle.Render(m.status))
 	b.WriteString("\n\n")
-	b.WriteString(menuHelpStyle.Render("↑/↓ 或 j/k 选择    Enter 确认    Esc 返回    Q 退出"))
+	b.WriteString(menuHelpStyle.Render(m.tr("↑/↓ 或 j/k 选择    Enter 确认    Esc 返回    Q 退出", "↑/↓ or j/k choose    Enter confirm    Esc back    Q quit")))
 
 	panel := menuPanelStyle.Render(b.String())
 	if m.width <= 0 || m.height <= 0 {
@@ -775,18 +781,19 @@ func (m Model) menuView() string {
 
 func (m Model) settingsView() string {
 	rows := []string{
-		"当前昵称: " + m.settings.Nickname,
-		fmt.Sprintf("默认端口: %d", m.settings.DefaultPort),
-		"鼠标输入: " + onOffCN(m.settings.MouseInput),
-		"保存设置",
-		"重置配置",
-		"返回",
+		m.tr("当前昵称: ", "Nickname: ") + m.settings.Nickname,
+		fmt.Sprintf(m.tr("默认端口: %d", "Default Port: %d"), m.settings.DefaultPort),
+		m.tr("鼠标输入: ", "Mouse Input: ") + m.onOff(m.settings.MouseInput),
+		m.tr("保存设置", "Save Settings"),
+		m.tr("重置配置", "Reset Settings"),
+		m.tr("语言: ", "Language: ") + m.language().DisplayName(),
+		m.tr("返回", "Back"),
 	}
 
 	var b strings.Builder
-	b.WriteString(menuSectionStyle.Render("本地设置"))
+	b.WriteString(menuSectionStyle.Render(m.tr("本地设置", "Settings")))
 	b.WriteString("\n")
-	b.WriteString(menuHelpStyle.Render("调整本机玩家资料和 LAN 默认参数。"))
+	b.WriteString(menuHelpStyle.Render(m.tr("调整本机玩家资料、LAN 默认参数和语言。", "Adjust local player profile, LAN defaults, and language.")))
 	b.WriteString("\n\n")
 	for i, item := range rows {
 		row := cursorPrefix(i == m.settingsCursor) + item
@@ -810,12 +817,21 @@ func (m Model) editorView(section, field, help string) string {
 	b.WriteByte('\n')
 	b.WriteString(m.input.View())
 	b.WriteString("\n")
-	b.WriteString(menuMetaStyle.Render("当前输入："))
+	b.WriteString(menuMetaStyle.Render(m.tr("当前输入：", "Current input: ")))
 	b.WriteString(hudGoodStyle.Render(m.input.Value()))
 	return b.String()
 }
 
 func (m Model) resizeView() string {
+	if m.english() {
+		return fmt.Sprintf(
+			"Resize the terminal\n\nAlpha Force requires at least %dx%d terminal cells.\nCurrent size: %dx%d.\n\nPress q to quit.",
+			m.appConfig.TUI.MinWidth,
+			m.appConfig.TUI.MinHeight,
+			m.width,
+			m.height,
+		)
+	}
 	return fmt.Sprintf(
 		"请调整终端尺寸\n\nAlpha Force 至少需要 %dx%d 个终端字符单元。\n当前尺寸：%dx%d。\n\n按 q 退出。",
 		m.appConfig.TUI.MinWidth,
@@ -834,7 +850,7 @@ func menuItems() []string {
 }
 
 func settingsItems() []string {
-	return []string{"Nickname", "Default Port", "Mouse Input", "Save Settings", "Reset Settings", "Back"}
+	return []string{"Nickname", "Default Port", "Mouse Input", "Save Settings", "Reset Settings", "Language", "Back"}
 }
 
 func padMenuLabel(label string) string {

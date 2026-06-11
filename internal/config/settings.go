@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"alpha-force-cli/internal/i18n"
 )
 
 const (
@@ -15,10 +17,11 @@ const (
 )
 
 type Settings struct {
-	Nickname      string `json:"nickname"`
-	DefaultPort   int    `json:"default_port"`
-	MouseInput    bool   `json:"mouse_input"`
-	SetupComplete bool   `json:"setup_complete"`
+	Nickname      string        `json:"nickname"`
+	DefaultPort   int           `json:"default_port"`
+	MouseInput    bool          `json:"mouse_input"`
+	Language      i18n.Language `json:"language"`
+	SetupComplete bool          `json:"setup_complete"`
 }
 
 func DefaultSettings() Settings {
@@ -27,6 +30,7 @@ func DefaultSettings() Settings {
 		Nickname:      defaults.Nickname,
 		DefaultPort:   defaults.Port,
 		MouseInput:    defaults.MouseInput,
+		Language:      i18n.NormalizeLanguage(i18n.Language(defaults.Language)),
 		SetupComplete: true,
 	}
 }
@@ -89,5 +93,6 @@ func normalize(settings Settings) Settings {
 	if settings.DefaultPort <= 0 || settings.DefaultPort > 65535 {
 		settings.DefaultPort = DefaultSettings().DefaultPort
 	}
+	settings.Language = i18n.NormalizeLanguage(settings.Language)
 	return settings
 }

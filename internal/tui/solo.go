@@ -28,7 +28,7 @@ func (m Model) soloTickInterval() time.Duration {
 
 func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if m.match == nil {
-		m.match = game.NewSoloMatch(m.settings.Nickname)
+		m.match = game.NewSoloMatchWithLanguage(m.settings.Nickname, m.language())
 	}
 
 	switch msg.String() {
@@ -36,22 +36,22 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 	case "esc":
 		m.screen = screenMenu
-		m.status = "已返回主菜单。"
+		m.status = m.tr("已返回主菜单。", "Returned to main menu.")
 		return m, nil
 	}
 
 	if m.match.Outcome() != game.OutcomeActive {
 		switch msg.String() {
 		case "enter", "r", "R":
-			m.match = game.NewSoloMatch(m.settings.Nickname)
-			m.status = "已重新开始 Solo Mode。开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+			m.match = game.NewSoloMatchWithLanguage(m.settings.Nickname, m.language())
+			m.status = m.tr("已重新开始 Solo Mode。开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Solo Mode restarted. Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
 		}
 		m.status = soloOutcomeStatus(m.match.Outcome())
 		return m, nil
 	}
 	if m.match.OpeningCountdownRemaining() > 0 {
-		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+		m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 		return m, nil
 	}
 
@@ -66,17 +66,17 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.moveLocal(game.DirectionEast)
 	case "q", "Q":
 		m.match.RotateLocalAim(-1)
-		m.status = "瞄准方向已调整为 " + m.match.LocalPlayer().Aim.String() + "。"
+		m.status = fmt.Sprintf(m.tr("瞄准方向已调整为 %s。", "Aim direction changed to %s."), m.match.LocalPlayer().Aim.String())
 	case "e", "E":
 		m.match.RotateLocalAim(1)
-		m.status = "瞄准方向已调整为 " + m.match.LocalPlayer().Aim.String() + "。"
+		m.status = fmt.Sprintf(m.tr("瞄准方向已调整为 %s。", "Aim direction changed to %s."), m.match.LocalPlayer().Aim.String())
 	case " ", "space", "f", "F":
-		m.status = fireStatus(m.match.FireLocal())
+		m.status = m.fireStatus(m.match.FireLocal())
 	case "r", "R":
 		if m.match.ReloadLocal() {
-			m.status = "正在装填 Basic Rifle。"
+			m.status = m.tr("正在装填 Basic Rifle。", "Reloading Basic Rifle.")
 		} else {
-			m.status = "当前无法装填：请确认弹匣未满且对局仍在进行。"
+			m.status = m.tr("当前无法装填：请确认弹匣未满且对局仍在进行。", "Cannot reload now: confirm the magazine is not full and the match is still active.")
 		}
 	}
 	return m, nil
@@ -90,7 +90,7 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.match.OpeningCountdownRemaining() > 0 {
-		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+		m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 		return m, nil
 	}
 
@@ -109,16 +109,16 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.match.SetLocalAim(game.DirectionFromDelta(dx, dy))
-	m.status = "鼠标瞄准方向已调整为 " + m.match.LocalPlayer().Aim.String() + "。"
+	m.status = fmt.Sprintf(m.tr("鼠标瞄准方向已调整为 %s。", "Mouse aim direction changed to %s."), m.match.LocalPlayer().Aim.String())
 	return m, nil
 }
 
 func (m *Model) moveLocal(direction game.Direction) {
 	if m.match.MoveLocal(direction) {
-		m.status = "已向 " + direction.String() + " 移动。"
+		m.status = fmt.Sprintf(m.tr("已向 %s 移动。", "Moved %s."), direction.String())
 		return
 	}
-	m.status = "移动被墙体、掩体或其他单位阻挡。"
+	m.status = m.tr("移动被墙体、掩体或其他单位阻挡。", "Movement blocked by a wall, cover, or another unit.")
 }
 
 func (m Model) soloView() string {
@@ -348,29 +348,64 @@ func reloadLine(local game.Combatant) string {
 }
 
 func fireStatus(result game.ShotResult) string {
+	return fireStatusForLanguage(result, false)
+}
+
+func (m Model) fireStatus(result game.ShotResult) string {
+	return fireStatusForLanguage(result, m.english())
+}
+
+func fireStatusForLanguage(result game.ShotResult, english bool) string {
 	if !result.Fired {
 		switch result.Reason {
 		case "cooldown":
+			if english {
+				return "Basic Rifle is cooling down. Fire again shortly."
+			}
 			return "Basic Rifle 冷却中，稍后再射击。"
 		case "reloading":
+			if english {
+				return "Reloading. Cannot fire."
+			}
 			return "正在装弹，无法射击。"
 		case "empty":
+			if english {
+				return "Basic Rifle magazine is empty. Press R to reload."
+			}
 			return "Basic Rifle 弹匣已空，按 R 装弹。"
 		case "match ended":
+			if english {
+				return "Match has ended."
+			}
 			return "对局已结束。"
 		default:
+			if english {
+				return "Cannot fire right now."
+			}
 			return "当前无法射击。"
 		}
 	}
 	if result.Eliminated {
+		if english {
+			return "Target eliminated! +1"
+		}
 		return "目标击杀！+1"
 	}
 	switch result.Impact {
 	case game.ShotImpactCombatant:
+		if english {
+			return fmt.Sprintf("Shot fired. Hit target for %d damage.", game.BasicRifleDamage)
+		}
 		return fmt.Sprintf("命中目标，造成 %d 伤害。", game.BasicRifleDamage)
 	case game.ShotImpactWall, game.ShotImpactHalfCover:
+		if english {
+			return "Shot blocked by " + shotImpactEnglish(result.Impact) + "."
+		}
 		return "射击被" + shotImpactChinese(result.Impact) + "阻挡。"
 	default:
+		if english {
+			return "Shot fired and missed."
+		}
 		return "已开火，未命中目标。"
 	}
 }
@@ -383,6 +418,17 @@ func shotImpactChinese(impact game.ShotImpact) string {
 		return "半掩体"
 	default:
 		return "目标"
+	}
+}
+
+func shotImpactEnglish(impact game.ShotImpact) string {
+	switch impact {
+	case game.ShotImpactWall:
+		return "wall"
+	case game.ShotImpactHalfCover:
+		return "half cover"
+	default:
+		return "target"
 	}
 }
 

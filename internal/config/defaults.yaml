@@ -2,6 +2,7 @@ defaults:
   nickname: "Player"
   port: 7777
   mouse_input: false
+  language: "zh"
 
 tui:
   min_width: 100

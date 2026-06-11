@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"alpha-force-cli/internal/ai"
+	"alpha-force-cli/internal/i18n"
 )
 
 const (
@@ -93,18 +94,27 @@ type Match struct {
 	opponents                 []Combatant
 	events                    []string
 	tracers                   []Tracer
+	language                  i18n.Language
 	outcome                   Outcome
 	openingCountdownRemaining time.Duration
 	elapsed                   time.Duration
 }
 
 func NewSoloMatch(localNickname string) *Match {
-	match := NewMatch(PresetMap(), localNickname, 2)
+	return NewSoloMatchWithLanguage(localNickname, i18n.LanguageChinese)
+}
+
+func NewSoloMatchWithLanguage(localNickname string, language i18n.Language) *Match {
+	match := NewMatchWithLanguage(PresetMap(), localNickname, 2, language)
 	match.StartOpeningCountdown(OpeningCountdownDuration)
 	return match
 }
 
 func NewMatch(arena Map, localNickname string, opponentCount int) *Match {
+	return NewMatchWithLanguage(arena, localNickname, opponentCount, i18n.LanguageChinese)
+}
+
+func NewMatchWithLanguage(arena Map, localNickname string, opponentCount int, language i18n.Language) *Match {
 	if opponentCount < 2 {
 		opponentCount = 2
 	}
@@ -124,6 +134,7 @@ func NewMatch(arena Map, localNickname string, opponentCount int) *Match {
 			AmmoCurrent: BasicRifleMagazineSize,
 			AmmoMax:     BasicRifleMagazineSize,
 		},
+		language: i18n.NormalizeLanguage(language),
 	}
 
 	for i := 0; i < opponentCount; i++ {
@@ -145,7 +156,7 @@ func NewMatch(arena Map, localNickname string, opponentCount int) *Match {
 			AIPersonality:     computerPersonalityFor(i),
 		})
 	}
-	match.events = []string{"Computer Opponents 已部署。", "Solo match 开始。"}
+	match.events = []string{match.computerOpponentsDeployedEvent(), match.soloMatchStartedEvent()}
 
 	return match
 }
@@ -237,7 +248,7 @@ func (m *Match) StartOpeningCountdown(duration time.Duration) {
 	}
 	m.openingCountdownRemaining = duration
 	if duration > 0 {
-		m.addEvent("开场倒计时：确认自己的 ▲ 标识和敌方 ☠ 位置。")
+		m.addEvent(m.openingCountdownStartedEvent())
 	}
 }
 
@@ -259,7 +270,7 @@ func (m *Match) advanceOpeningCountdown(delta time.Duration) {
 	m.openingCountdownRemaining -= delta
 	if m.openingCountdownRemaining <= 0 {
 		m.openingCountdownRemaining = 0
-		m.addEvent("倒计时结束，行动开始。")
+		m.addEvent(m.openingCountdownEndedEvent())
 	}
 }
 

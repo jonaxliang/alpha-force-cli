@@ -14,6 +14,7 @@ import (
 
 	"alpha-force-cli/internal/config"
 	"alpha-force-cli/internal/game"
+	"alpha-force-cli/internal/i18n"
 	"alpha-force-cli/internal/lan"
 )
 
@@ -27,6 +28,83 @@ func TestMenuViewShowsRequiredEntries(t *testing.T) {
 		if !strings.Contains(view, entry) {
 			t.Fatalf("menu view missing %q:\n%s", entry, view)
 		}
+	}
+}
+
+func TestEnglishLanguageRendersMenuAndSettingsWithoutChineseLabels(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Language = i18n.LanguageEnglish
+	model := NewModel(settings, nil)
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	model = updated.(Model)
+
+	view := model.View()
+	for _, want := range []string{"Tactical terminal", "Main Menu", "Single Player", "Create Room", "Join Room", "Settings", "Current player"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("English menu missing %q:\n%s", want, view)
+		}
+	}
+	for _, unwanted := range []string{"主菜单", "单人模式", "本地设置", "当前玩家"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("English menu should not show Chinese label %q:\n%s", unwanted, view)
+		}
+	}
+
+	model.menuCursor = 3
+	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+	settingsView := model.View()
+	for _, want := range []string{"Settings", "Nickname", "Default Port", "Mouse Input", "Language: English", "Save Settings"} {
+		if !strings.Contains(settingsView, want) {
+			t.Fatalf("English settings view missing %q:\n%s", want, settingsView)
+		}
+	}
+}
+
+func TestSettingsCanSwitchLanguageToEnglish(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSettings
+	model.settingsCursor = 5
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	model = updated.(Model)
+
+	if model.settings.Language != i18n.LanguageEnglish {
+		t.Fatalf("language after toggle = %q, want English", model.settings.Language)
+	}
+	if !strings.Contains(model.status, "Language switched to English") {
+		t.Fatalf("language toggle status = %q", model.status)
+	}
+	view := model.View()
+	if !strings.Contains(view, "Language: English") || !strings.Contains(view, "Settings") {
+		t.Fatalf("settings view should rerender in English after language switch:\n%s", view)
+	}
+}
+
+func TestEnglishSoloFireFeedbackUsesEnglish(t *testing.T) {
+	settings := config.DefaultSettings()
+	settings.Language = i18n.LanguageEnglish
+	model := NewModel(settings, nil)
+	model.screen = screenSolo
+	model.match = game.NewMatchWithLanguage(tuiTestArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2, i18n.LanguageEnglish)
+	model.match.SetLocalAim(game.DirectionEast)
+
+	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	model = updated.(Model)
+
+	if !strings.Contains(model.status, "Shot fired") {
+		t.Fatalf("English fire status = %q, want English shot feedback", model.status)
+	}
+	if strings.Contains(model.status, "射击") || strings.Contains(model.status, "开火") {
+		t.Fatalf("English fire status should not contain Chinese copy: %q", model.status)
 	}
 }
 
@@ -890,7 +968,7 @@ func TestJoinRoomAcceptsHostAndPortInput(t *testing.T) {
 		t.Fatalf("join room should ask for host IP:\n%s", view)
 	}
 
-	model.input.SetValue("192.168.1.20")
+	model.input.SetValue("203.0.113.20")
 	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(Model)
 

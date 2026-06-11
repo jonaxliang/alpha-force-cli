@@ -17,7 +17,7 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.closeOnline()
 		m.screen = screenMenu
-		m.status = "已关闭在线房间并返回主菜单。"
+		m.status = m.tr("已关闭在线房间并返回主菜单。", "Closed online room and returned to main menu.")
 		return m, nil
 	}
 	if m.onlineSnapshot != nil && m.onlineSnapshot.Outcome != game.OutcomeActive {
@@ -29,7 +29,7 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.onlineSnapshot != nil && m.onlineSnapshot.OpeningCountdownRemaining > 0 {
-		m.status = "开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。"
+		m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 		return m, nil
 	}
 
@@ -56,23 +56,23 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) restartOnlineMatch() (tea.Model, tea.Cmd) {
 	if m.lobbyRole != lobbyRoleHost {
-		m.status = "只有 Host Player 可以重新开游戏；可按 Esc 返回主界面。"
+		m.status = m.tr("只有 Host Player 可以重新开游戏；可按 Esc 返回主界面。", "Only the Host Player can restart the match; press Esc to return to the main menu.")
 		return m, nil
 	}
 	if hasDisconnectedOnlinePlayer(m.onlineSnapshot) {
-		m.status = "无法重新开游戏：房间内有玩家已断线。请按 Esc 返回主界面后重新创建房间。"
+		m.status = m.tr("无法重新开游戏：房间内有玩家已断线。请按 Esc 返回主界面后重新创建房间。", "Cannot restart: a player in the room has disconnected. Press Esc and create a new room.")
 		return m, nil
 	}
 	if m.host == nil {
-		m.status = "无法重新开游戏：Host 服务尚未就绪。请按 Esc 返回主界面后重新创建房间。"
+		m.status = m.tr("无法重新开游戏：Host 服务尚未就绪。请按 Esc 返回主界面后重新创建房间。", "Cannot restart: Host service is not ready. Press Esc and create a new room.")
 		return m, nil
 	}
 	if err := m.host.Restart(); err != nil {
-		m.status = "无法重新开游戏：" + err.Error() + "。请按 Esc 返回主界面后重新创建房间。"
+		m.status = m.tr("无法重新开游戏："+err.Error()+"。请按 Esc 返回主界面后重新创建房间。", "Cannot restart: "+err.Error()+". Press Esc and create a new room.")
 		return m, nil
 	}
 	m.onlineLocalID = "host"
-	m.status = "已重新开始 Online 对局，正在等待 Host snapshot。"
+	m.status = m.tr("已重新开始 Online 对局，正在等待 Host snapshot。", "Online match restarted. Waiting for Host snapshot.")
 	return m, m.pollActiveLobby()
 }
 
@@ -92,23 +92,23 @@ func (m *Model) sendOnlineInput(input game.OnlineInput) {
 	input.PlayerID = m.onlineLocalID
 	if m.lobbyRole == lobbyRoleHost && m.host != nil {
 		m.host.SubmitInput(input)
-		m.status = "输入已提交到 Host 模拟。"
+		m.status = m.tr("输入已提交到 Host 模拟。", "Input submitted to Host simulation.")
 		return
 	}
 	if m.lobbyRole == lobbyRoleClient && m.client != nil {
 		if err := m.client.SendInput(input); err != nil {
-			m.status = "输入发送失败：" + err.Error() + "。请检查连接状态。"
+			m.status = m.tr("输入发送失败："+err.Error()+"。请检查连接状态。", "Failed to send input: "+err.Error()+". Check connection status.")
 			return
 		}
-		m.status = "输入已发送给 Host。"
+		m.status = m.tr("输入已发送给 Host。", "Input sent to Host.")
 		return
 	}
-	m.status = "Online 连接尚未就绪。"
+	m.status = m.tr("Online 连接尚未就绪。", "Online connection is not ready.")
 }
 
 func (m Model) onlineView() string {
 	if m.onlineSnapshot == nil {
-		return "Online Room Mode\n\n正在等待 Host snapshot..."
+		return m.tr("Online Room Mode\n\n正在等待 Host snapshot...", "Online Room Mode\n\nWaiting for Host snapshot...")
 	}
 
 	mapLines := renderOnlineMapForCellWidth(*m.onlineSnapshot, m.onlineLocalID, m.matchMapCellWidth())

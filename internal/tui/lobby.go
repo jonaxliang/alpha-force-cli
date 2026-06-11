@@ -7,6 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"alpha-force-cli/internal/i18n"
 	"alpha-force-cli/internal/lan"
 )
 
@@ -18,19 +19,19 @@ func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "esc":
 		m.closeOnline()
 		m.screen = screenMenu
-		m.status = "已关闭在线房间并返回主菜单。"
+		m.status = m.tr("已关闭在线房间并返回主菜单。", "Closed online room and returned to main menu.")
 		return m, nil
 	case "enter", "s", "S":
 		if m.lobbyRole != lobbyRoleHost || m.host == nil {
-			m.status = "只有 Host Player 可以开始对局。"
+			m.status = m.tr("只有 Host Player 可以开始对局。", "Only the Host Player can start the match.")
 			return m, nil
 		}
 		if err := m.host.Start(); err != nil {
-			m.status = "对局启动失败：" + err.Error()
+			m.status = m.tr("对局启动失败："+err.Error(), "Failed to start match: "+err.Error())
 			return m, nil
 		}
 		m.onlineLocalID = "host"
-		m.status = "对局已开始，正在等待 Host snapshot。"
+		m.status = m.tr("对局已开始，正在等待 Host snapshot。", "Match started. Waiting for Host snapshot.")
 		return m, nil
 	}
 	return m, nil
@@ -38,42 +39,42 @@ func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) lobbyView() string {
 	var b strings.Builder
-	title := "加入房间 / Lobby"
+	title := m.tr("加入房间 / Lobby", "Join Room / Lobby")
 	if m.lobbyRole == lobbyRoleHost {
-		title = "创建房间 / Lobby"
+		title = m.tr("创建房间 / Lobby", "Create Room / Lobby")
 	}
 	b.WriteString(menuSectionStyle.Render(title))
 	b.WriteString("\n")
 
 	if m.lobbyRole == lobbyRoleHost {
-		b.WriteString(menuMetaStyle.Render("身份：Host Player"))
+		b.WriteString(menuMetaStyle.Render(m.tr("身份：Host Player", "Role: Host Player")))
 		b.WriteByte('\n')
 		if m.hostLANIPv4 != "" {
-			b.WriteString(fmt.Sprintf("局域网 IPv4：%s\n", m.hostLANIPv4))
+			b.WriteString(fmt.Sprintf(m.tr("局域网 IPv4：%s\n", "LAN IPv4: %s\n"), m.hostLANIPv4))
 		} else {
-			b.WriteString("局域网 IPv4：未找到（请检查网络连接）\n")
+			b.WriteString(m.tr("局域网 IPv4：未找到（请检查网络连接）\n", "LAN IPv4: not found (check network connection)\n"))
 		}
 		if m.host != nil {
-			b.WriteString(fmt.Sprintf("端口：%d\n", m.host.Port()))
+			b.WriteString(fmt.Sprintf(m.tr("端口：%d\n", "Port: %d\n"), m.host.Port()))
 		}
-		b.WriteString("开始：Enter 或 S\n")
+		b.WriteString(m.tr("开始：Enter 或 S\n", "Start: Enter or S\n"))
 	} else {
-		b.WriteString(menuMetaStyle.Render("身份：Joining Player"))
+		b.WriteString(menuMetaStyle.Render(m.tr("身份：Joining Player", "Role: Joining Player")))
 		b.WriteByte('\n')
-		b.WriteString("开始：仅 Host Player 可开始\n")
+		b.WriteString(m.tr("开始：仅 Host Player 可开始\n", "Start: Host Player only\n"))
 	}
 
 	if m.lobby.Started {
-		b.WriteString("状态：已开始\n")
+		b.WriteString(m.tr("状态：已开始\n", "Status: started\n"))
 	} else {
-		b.WriteString("状态：Lobby 等待中\n")
+		b.WriteString(m.tr("状态：Lobby 等待中\n", "Status: waiting in Lobby\n"))
 	}
 
 	b.WriteString("\n")
 	b.WriteString(hudLabelStyle.Render("Players"))
 	b.WriteByte('\n')
 	if len(m.lobby.Players) == 0 {
-		b.WriteString(menuHelpStyle.Render("正在等待 Lobby snapshot..."))
+		b.WriteString(menuHelpStyle.Render(m.tr("正在等待 Lobby snapshot...", "Waiting for Lobby snapshot...")))
 		b.WriteByte('\n')
 		return b.String()
 	}
@@ -88,9 +89,9 @@ func (m Model) lobbyView() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-func startHostCmd(port int, nickname string) tea.Cmd {
+func startHostCmd(port int, nickname string, language i18n.Language) tea.Cmd {
 	return func() tea.Msg {
-		host, err := lan.StartHost(port, nickname)
+		host, err := lan.StartHostWithLanguage(port, nickname, language)
 		if err != nil {
 			return hostStartedMsg{err: err}
 		}

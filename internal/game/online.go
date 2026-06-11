@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"alpha-force-cli/internal/ai"
+	"alpha-force-cli/internal/i18n"
 )
 
 const onlineDefaultTickDuration = 100 * time.Millisecond
@@ -79,6 +80,7 @@ type OnlineMatch struct {
 	disconnected              map[string]bool
 	events                    []string
 	tracers                   []Tracer
+	language                  i18n.Language
 	outcome                   Outcome
 	winnerID                  string
 	winnerName                string
@@ -88,6 +90,10 @@ type OnlineMatch struct {
 }
 
 func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
+	return NewOnlineMatchWithLanguage(arena, players, i18n.LanguageChinese)
+}
+
+func NewOnlineMatchWithLanguage(arena Map, players []OnlinePlayer, language i18n.Language) (*OnlineMatch, error) {
 	if len(players) == 0 {
 		return nil, fmt.Errorf("online match requires at least one player")
 	}
@@ -102,8 +108,9 @@ func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
 		arena:        cloneMap(arena),
 		pending:      make(map[string]OnlineInput),
 		disconnected: make(map[string]bool),
-		events:       []string{"Online match 开始。"},
+		language:     i18n.NormalizeLanguage(language),
 	}
+	match.events = []string{match.onlineMatchStartedEvent()}
 
 	occupied := make(map[Position]bool)
 	for i, player := range players {
@@ -124,7 +131,7 @@ func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
 		})
 	}
 	match.ensureComputerOpponents(occupied)
-	match.addEvent("Computer Opponents 已部署。")
+	match.addEvent(match.computerOpponentsDeployedEvent())
 	return match, nil
 }
 
@@ -161,7 +168,7 @@ func (m *OnlineMatch) StartOpeningCountdown(duration time.Duration) {
 	m.openingCountdownRemaining = duration
 	clear(m.pending)
 	if duration > 0 {
-		m.addEvent("开场倒计时：确认自己的 ▲ 标识和敌方 ☠ 位置。")
+		m.addEvent(m.openingCountdownStartedEvent())
 	}
 }
 
@@ -183,7 +190,7 @@ func (m *OnlineMatch) advanceOpeningCountdown(delta time.Duration) {
 	m.openingCountdownRemaining -= delta
 	if m.openingCountdownRemaining <= 0 {
 		m.openingCountdownRemaining = 0
-		m.addEvent("倒计时结束，行动开始。")
+		m.addEvent(m.openingCountdownEndedEvent())
 	}
 }
 
@@ -225,7 +232,7 @@ func (m *OnlineMatch) AddPlayer(player OnlinePlayer) error {
 	})
 	occupied[spawn] = true
 	m.ensureComputerOpponents(occupied)
-	m.addEvent(visibleName(player.Nickname) + " 加入对局。")
+	m.addEvent(joinedMatchEvent(m.language, visibleName(player.Nickname)))
 	return nil
 }
 
@@ -249,7 +256,7 @@ func (m *OnlineMatch) EliminateDisconnectedPlayer(id string) bool {
 	player.Alive = false
 	player.Health = 0
 	delete(m.pending, id)
-	m.addEvent(fmt.Sprintf("%s 断线超时，已被淘汰。", player.Nickname))
+	m.addEvent(disconnectedEliminatedEvent(m.language, player.Nickname))
 	m.updateOnlineOutcome()
 	return true
 }
@@ -303,7 +310,7 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		}
 		if input.Reload {
 			if startReload(player) {
-				m.addEvent(fmt.Sprintf("%s 开始装填 Basic Rifle。", player.Nickname))
+				m.addEvent(reloadStartedEvent(m.language, player.Nickname))
 			}
 		}
 		if input.Fire {
@@ -486,6 +493,7 @@ func (m *OnlineMatch) fireOnlineCombatant(shooter *Combatant) ShotResult {
 		m.addEvent,
 		m.addOnlineTracer,
 		m.updateOnlineOutcome,
+		m.language,
 	)
 }
 
@@ -571,7 +579,7 @@ func (m *OnlineMatch) applyOnlineComputerDecision(computer *Combatant, decision 
 		}
 	case ai.ActionReload:
 		if startReload(computer) {
-			m.addEvent(fmt.Sprintf("%s 开始装填 Basic Rifle。", computer.Nickname))
+			m.addEvent(reloadStartedEvent(m.language, computer.Nickname))
 		}
 	case ai.ActionMoveTowardCover, ai.ActionReposition:
 		next := positionFromAI(decision.MoveTo)
@@ -669,7 +677,7 @@ func (m *OnlineMatch) updateOnlineOutcome() {
 		m.outcome = OutcomeFailure
 		m.winnerID = "computers"
 		m.winnerName = "Computer Opponents"
-		m.addEvent("Computer Opponents 获胜：所有 Players 已被淘汰。")
+		m.addEvent(computersWinEvent(m.language))
 		return
 	}
 	if len(m.players) > 1 && alivePlayers == 1 {
@@ -678,7 +686,7 @@ func (m *OnlineMatch) updateOnlineOutcome() {
 			m.outcome = OutcomeVictory
 			m.winnerID = winner.ID
 			m.winnerName = winner.Nickname
-			m.addEvent(fmt.Sprintf("%s 获胜：最后存活的 Player。", winner.Nickname))
+			m.addEvent(lastPlayerWinEvent(m.language, winner.Nickname))
 		}
 		return
 	}
@@ -688,9 +696,9 @@ func (m *OnlineMatch) updateOnlineOutcome() {
 		if winner != nil {
 			m.winnerID = winner.ID
 			m.winnerName = winner.Nickname
-			m.addEvent(fmt.Sprintf("%s 获胜：所有 Computer Opponents 已被淘汰。", winner.Nickname))
+			m.addEvent(playerEliminatedComputersWinEvent(m.language, winner.Nickname))
 		} else {
-			m.addEvent("Players 获胜：所有 Computer Opponents 已被淘汰。")
+			m.addEvent(playersEliminatedComputersWinEvent(m.language))
 		}
 	}
 }

@@ -1,10 +1,10 @@
 package game
 
 import (
-	"fmt"
 	"time"
 
 	"alpha-force-cli/internal/ai"
+	"alpha-force-cli/internal/i18n"
 )
 
 type Outcome int
@@ -57,7 +57,7 @@ func (m *Match) ReloadLocal() bool {
 	}
 	started := startReload(&m.local)
 	if started {
-		m.addEvent(m.local.Nickname + " 开始装填 Basic Rifle。")
+		m.addEvent(reloadStartedEvent(m.language, m.local.Nickname))
 	}
 	return started
 }
@@ -125,6 +125,7 @@ func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
 		m.addEvent,
 		m.addTracer,
 		m.updateOutcome,
+		m.language,
 	)
 }
 
@@ -136,6 +137,7 @@ func resolveCombatantFire(
 	addEvent func(string),
 	addTracer func(shotTrace),
 	updateOutcome func(),
+	language i18n.Language,
 ) ShotResult {
 	result := ShotResult{ShooterID: shooter.ID}
 	if outcome != OutcomeActive {
@@ -181,16 +183,16 @@ func resolveCombatantFire(
 			shooter.DamageDealt += actualDamage
 			target.DamageTaken += actualDamage
 			trace.Eliminated = result.Eliminated
-			addEvent(fmt.Sprintf("%s 命中 %s，造成 %d 伤害。", shooter.Nickname, target.Nickname, actualDamage))
+			addEvent(hitEvent(language, shooter.Nickname, target.Nickname, actualDamage))
 			if result.Eliminated {
 				shooter.Eliminations++
-				addEvent(fmt.Sprintf("%s 淘汰 %s。", shooter.Nickname, target.Nickname))
+				addEvent(eliminatedEvent(language, shooter.Nickname, target.Nickname))
 			}
 		}
 	} else if trace.Impact == ShotImpactWall || trace.Impact == ShotImpactHalfCover {
-		addEvent(fmt.Sprintf("%s 的射击被%s阻挡。", shooter.Nickname, shotImpactChinese(trace.Impact)))
+		addEvent(blockedShotEvent(language, shooter.Nickname, trace.Impact))
 	} else {
-		addEvent(fmt.Sprintf("%s 开火，未命中目标。", shooter.Nickname))
+		addEvent(missedShotEvent(language, shooter.Nickname))
 	}
 
 	addTracer(trace)
@@ -454,12 +456,12 @@ func (m *Match) updateOutcome() {
 	}
 	if !m.local.Alive {
 		m.outcome = OutcomeFailure
-		m.addEvent("失败：你已被淘汰。")
+		m.addEvent(soloFailureEvent(m.language))
 		return
 	}
 	if m.AliveOpponentCount() == 0 {
 		m.outcome = OutcomeVictory
-		m.addEvent("胜利：所有 Computer Opponents 已被淘汰。")
+		m.addEvent(soloVictoryEvent(m.language))
 	}
 }
 
