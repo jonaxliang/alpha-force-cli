@@ -106,6 +106,9 @@ func cloneSnapshot(snapshot *game.OnlineSnapshot) *game.OnlineSnapshot {
 	}
 	cloned.Players = append([]game.OnlinePlayerSnapshot(nil), snapshot.Players...)
 	cloned.Computers = append([]game.OnlineComputerSnapshot(nil), snapshot.Computers...)
+	for i := range cloned.Players {
+		cloned.Players[i].Inventory = append([]game.InventoryItem(nil), snapshot.Players[i].Inventory...)
+	}
 	cloned.Tracers = make([]game.Tracer, len(snapshot.Tracers))
 	for i, tracer := range snapshot.Tracers {
 		cloned.Tracers[i] = game.Tracer{
@@ -117,6 +120,8 @@ func cloneSnapshot(snapshot *game.OnlineSnapshot) *game.OnlineSnapshot {
 		}
 	}
 	cloned.Events = append([]string(nil), snapshot.Events...)
+	cloned.GroundItems = append([]game.GroundItem(nil), snapshot.GroundItems...)
+	cloned.SmokeClouds = append([]game.SmokeCloud(nil), snapshot.SmokeClouds...)
 	if snapshot.Settlement != nil {
 		settlement := *snapshot.Settlement
 		settlement.Players = append([]game.CombatantSettlement(nil), snapshot.Settlement.Players...)

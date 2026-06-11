@@ -83,6 +83,7 @@ type World struct {
 	Self         Combatant
 	Hostiles     []Combatant
 	Occupied     map[Position]string
+	Smoke        map[Position]bool
 	SearchRadius int
 	Personality  Personality
 }
@@ -148,6 +149,8 @@ func Decide(world World) Decision {
 			decision.Aim = aim
 			return decision
 		}
+	} else if _, ok := ClearShotDirection(world, self.Position, target); ok {
+		return decision
 	}
 
 	switch personality {
@@ -223,6 +226,9 @@ func ClearShotDirection(world World, from Position, target Combatant) (Direction
 			return direction, true
 		}
 		if world.TileAt(position) == TileWall || world.TileAt(position) == TileHalfCover {
+			return DirectionNorth, false
+		}
+		if world.IsSmoke(position) {
 			return DirectionNorth, false
 		}
 		if occupantID, occupied := world.Occupied[position]; occupied && occupantID != "" && occupantID != target.ID {
@@ -437,6 +443,13 @@ func (world World) IsOccupied(position Position) bool {
 	}
 	_, occupied := world.Occupied[position]
 	return occupied
+}
+
+func (world World) IsSmoke(position Position) bool {
+	if world.Smoke == nil {
+		return false
+	}
+	return world.Smoke[position]
 }
 
 func (p Position) Add(delta Position) Position {

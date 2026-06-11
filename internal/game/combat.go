@@ -22,6 +22,7 @@ const (
 	ShotImpactWall
 	ShotImpactHalfCover
 	ShotImpactCombatant
+	ShotImpactSmoke
 )
 
 type ShotResult struct {
@@ -68,6 +69,7 @@ func (m *Match) Tick(delta time.Duration) {
 	}
 
 	m.advanceTracers(delta)
+	m.smokes = advanceSmokeClouds(m.smokes, delta)
 	if m.outcome != OutcomeActive {
 		return
 	}
@@ -189,7 +191,7 @@ func resolveCombatantFire(
 				addEvent(eliminatedEvent(language, shooter.Nickname, target.Nickname))
 			}
 		}
-	} else if trace.Impact == ShotImpactWall || trace.Impact == ShotImpactHalfCover {
+	} else if trace.Impact == ShotImpactWall || trace.Impact == ShotImpactHalfCover || trace.Impact == ShotImpactSmoke {
 		addEvent(blockedShotEvent(language, shooter.Nickname, trace.Impact))
 	} else {
 		addEvent(missedShotEvent(language, shooter.Nickname))
@@ -245,28 +247,31 @@ func (m *Match) applyComputerDecision(opponent *Combatant, decision ai.Decision)
 
 func advanceComputerMovementTimer(combatant *Combatant, delta time.Duration) {
 	combatant.movementElapsed += delta
-	if combatant.movementElapsed > computerOpponentMoveInterval {
-		combatant.movementElapsed = computerOpponentMoveInterval
+	interval := computerMoveIntervalFor(combatant.AIPersonality)
+	if combatant.movementElapsed > interval {
+		combatant.movementElapsed = interval
 	}
 }
 
 func consumeComputerMovement(combatant *Combatant) bool {
-	if combatant.movementElapsed < computerOpponentMoveInterval {
+	interval := computerMoveIntervalFor(combatant.AIPersonality)
+	if combatant.movementElapsed < interval {
 		return false
 	}
-	combatant.movementElapsed -= computerOpponentMoveInterval
+	combatant.movementElapsed -= interval
 	return true
 }
 
 func advanceComputerFireTimer(combatant *Combatant, delta time.Duration) {
 	combatant.fireElapsed += delta
-	if combatant.fireElapsed > computerOpponentFireInterval {
-		combatant.fireElapsed = computerOpponentFireInterval
+	interval := computerFireIntervalFor(combatant.AIPersonality)
+	if combatant.fireElapsed > interval {
+		combatant.fireElapsed = interval
 	}
 }
 
 func computerFireReady(combatant *Combatant) bool {
-	return combatant.fireElapsed >= computerOpponentFireInterval
+	return combatant.fireElapsed >= computerFireIntervalFor(combatant.AIPersonality)
 }
 
 func consumeComputerFire(combatant *Combatant) {
@@ -300,6 +305,7 @@ func (m *Match) aiWorldFor(opponent *Combatant) ai.World {
 		Height:   m.arena.Height,
 		Tiles:    tilesToAI(m.arena.Tiles),
 		Occupied: occupied,
+		Smoke:    smokesToAI(m.smokes),
 		Self: ai.Combatant{
 			ID:                 opponent.ID,
 			Position:           positionToAI(opponent.Position),
@@ -328,6 +334,27 @@ func tilesToAI(tiles []Tile) []ai.Tile {
 		}
 	}
 	return converted
+}
+
+func smokesToAI(smokes []SmokeCloud) map[ai.Position]bool {
+	if len(smokes) == 0 {
+		return nil
+	}
+	blocked := make(map[ai.Position]bool)
+	for _, smoke := range smokes {
+		if smoke.Remaining <= 0 {
+			continue
+		}
+		for y := smoke.Position.Y - smoke.Radius; y <= smoke.Position.Y+smoke.Radius; y++ {
+			for x := smoke.Position.X - smoke.Radius; x <= smoke.Position.X+smoke.Radius; x++ {
+				position := Position{X: x, Y: y}
+				if smokeBlocksPosition([]SmokeCloud{smoke}, position) {
+					blocked[positionToAI(position)] = true
+				}
+			}
+		}
+	}
+	return blocked
 }
 
 func positionToAI(position Position) ai.Position {
@@ -385,6 +412,11 @@ func (m *Match) traceShot(shooterID string, start Position, direction Direction)
 			return trace
 		case TileHalfCover:
 			trace.Impact = ShotImpactHalfCover
+			trace.Position = position
+			return trace
+		}
+		if smokeBlocksPosition(m.smokes, position) {
+			trace.Impact = ShotImpactSmoke
 			trace.Position = position
 			return trace
 		}
@@ -564,6 +596,8 @@ func (s ShotImpact) String() string {
 		return "half cover"
 	case ShotImpactCombatant:
 		return "combatant"
+	case ShotImpactSmoke:
+		return "smoke"
 	default:
 		return "nothing"
 	}
@@ -575,7 +609,39 @@ func shotImpactChinese(impact ShotImpact) string {
 		return "墙体"
 	case ShotImpactHalfCover:
 		return "半掩体"
+	case ShotImpactSmoke:
+		return "烟雾"
 	default:
 		return "目标"
+	}
+}
+
+func computerMoveIntervalFor(personality ai.Personality) time.Duration {
+	switch personality {
+	case ai.PersonalityAggressive:
+		return 400 * time.Millisecond
+	case ai.PersonalityFlanker:
+		return 450 * time.Millisecond
+	case ai.PersonalityDefender:
+		return 550 * time.Millisecond
+	case ai.PersonalityCautious:
+		return 650 * time.Millisecond
+	default:
+		return computerOpponentMoveInterval
+	}
+}
+
+func computerFireIntervalFor(personality ai.Personality) time.Duration {
+	switch personality {
+	case ai.PersonalityAggressive:
+		return 900 * time.Millisecond
+	case ai.PersonalityFlanker:
+		return 1100 * time.Millisecond
+	case ai.PersonalityDefender:
+		return 1300 * time.Millisecond
+	case ai.PersonalityCautious:
+		return 1500 * time.Millisecond
+	default:
+		return computerOpponentFireInterval
 	}
 }

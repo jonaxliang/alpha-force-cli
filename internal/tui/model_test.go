@@ -54,19 +54,22 @@ func TestEnglishLanguageRendersMenuAndSettingsWithoutChineseLabels(t *testing.T)
 	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(Model)
 	settingsView := model.View()
-	for _, want := range []string{"Settings", "Nickname", "Default Port", "Mouse Input", "Language: English", "Save Settings"} {
+	for _, want := range []string{"Settings", "Nickname", "Default Port", "Mouse Input", "Language: English"} {
 		if !strings.Contains(settingsView, want) {
 			t.Fatalf("English settings view missing %q:\n%s", want, settingsView)
 		}
+	}
+	if strings.Contains(settingsView, "Save Settings") {
+		t.Fatalf("English settings view should not include redundant save action:\n%s", settingsView)
 	}
 }
 
 func TestSettingsCanSwitchLanguageToEnglish(t *testing.T) {
 	model := NewModel(config.DefaultSettings(), nil)
 	model.screen = screenSettings
-	model.settingsCursor = 5
+	model.settingsCursor = 4
 
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(Model)
 
 	if model.settings.Language != i18n.LanguageEnglish {
@@ -78,6 +81,9 @@ func TestSettingsCanSwitchLanguageToEnglish(t *testing.T) {
 	view := model.View()
 	if !strings.Contains(view, "Language: English") || !strings.Contains(view, "Settings") {
 		t.Fatalf("settings view should rerender in English after language switch:\n%s", view)
+	}
+	if cmd == nil {
+		t.Fatal("language toggle should persist settings automatically")
 	}
 }
 
@@ -226,6 +232,62 @@ func TestNicknameEditorEchoesTypedValueBeforeSaving(t *testing.T) {
 	if !strings.Contains(view, "当前输入：PlayerNova") {
 		t.Fatalf("nickname editor should echo typed value before saving:\n%s", view)
 	}
+}
+
+func TestSettingsChangesPersistAutomatically(t *testing.T) {
+	t.Run("nickname", func(t *testing.T) {
+		model := NewModel(config.DefaultSettings(), nil)
+		model.screen = screenEditNickname
+		model.input.SetValue("Nova")
+
+		updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model = updated.(Model)
+
+		if model.settings.Nickname != "Nova" {
+			t.Fatalf("nickname = %q, want Nova", model.settings.Nickname)
+		}
+		if cmd == nil {
+			t.Fatal("nickname update should persist settings automatically")
+		}
+		if strings.Contains(model.status, "保存设置") || strings.Contains(model.status, "Save Settings") {
+			t.Fatalf("nickname update status should not ask for manual save: %q", model.status)
+		}
+	})
+
+	t.Run("default port", func(t *testing.T) {
+		model := NewModel(config.DefaultSettings(), nil)
+		model.screen = screenEditPort
+		model.input.SetValue("45678")
+
+		updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model = updated.(Model)
+
+		if model.settings.DefaultPort != 45678 {
+			t.Fatalf("default port = %d, want 45678", model.settings.DefaultPort)
+		}
+		if cmd == nil {
+			t.Fatal("default port update should persist settings automatically")
+		}
+		if strings.Contains(model.status, "保存设置") || strings.Contains(model.status, "Save Settings") {
+			t.Fatalf("default port update status should not ask for manual save: %q", model.status)
+		}
+	})
+
+	t.Run("mouse input", func(t *testing.T) {
+		model := NewModel(config.DefaultSettings(), nil)
+		model.screen = screenSettings
+		model.settingsCursor = 2
+
+		updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		model = updated.(Model)
+
+		if !model.settings.MouseInput {
+			t.Fatal("mouse input should be enabled")
+		}
+		if cmd == nil {
+			t.Fatal("mouse input toggle should persist settings automatically")
+		}
+	})
 }
 
 func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
@@ -829,9 +891,42 @@ func TestTacticalMapRendersTracerImpactFeedback(t *testing.T) {
 	}
 
 	view := strings.Join(renderTacticalMap(arena, tracers, nil), "\n")
-	for _, want := range []string{"!!", "##", "K!"} {
+	for _, want := range []string{"!!", "##", "K!", "✹"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("tactical map should render tracer impact marker %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestSoloLocalKillShowsCenteredKillBannerAndExplosion(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSolo
+	model.match = game.NewMatch(tuiTestArena(
+		[]string{
+			"#######",
+			"#.....#",
+			"#######",
+		},
+		game.Position{X: 1, Y: 1},
+		[]game.Position{{X: 3, Y: 1}, {X: 5, Y: 1}},
+	), "Ace", 2)
+	model.match.SetLocalAim(game.DirectionEast)
+
+	var result game.ShotResult
+	for i := 0; i < 4; i++ {
+		result = model.match.FireLocal()
+		if !result.Eliminated {
+			model.match.Tick(game.BasicRifleCooldown)
+		}
+	}
+	if !result.Eliminated {
+		t.Fatal("test setup should eliminate the first target")
+	}
+
+	mapView := strings.Join(model.renderMap(), "\n")
+	for _, want := range []string{"击杀 AI-1", "K!", "✹"} {
+		if !strings.Contains(mapView, want) {
+			t.Fatalf("solo local kill map should show %q:\n%s", want, mapView)
 		}
 	}
 }
@@ -1016,10 +1111,13 @@ func TestSettingsJoinAndLobbyViewsUseCenteredColorPanels(t *testing.T) {
 	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(Model)
 	settingsView := model.View()
-	for _, want := range []string{"╭", "ALPHA FORCE", "本地设置", "当前昵称", "保存设置"} {
+	for _, want := range []string{"╭", "ALPHA FORCE", "本地设置", "当前昵称", "重置配置"} {
 		if !strings.Contains(settingsView, want) {
 			t.Fatalf("settings view missing centered panel text %q:\n%s", want, settingsView)
 		}
+	}
+	if strings.Contains(settingsView, "保存设置") {
+		t.Fatalf("settings view should not include redundant save action:\n%s", settingsView)
 	}
 	if !hasIndentedLineContaining(settingsView, "本地设置") {
 		t.Fatalf("settings view should be centered:\n%s", settingsView)
@@ -1081,7 +1179,7 @@ func TestSettingsResetReturnsToFirstRunAndSavesDefaults(t *testing.T) {
 		t.Fatalf("settings view should include reset action:\n%s", view)
 	}
 
-	model.settingsCursor = 4
+	model.settingsCursor = 3
 	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(Model)
 
@@ -1289,6 +1387,48 @@ func TestOnlineLocalEliminationOverlaysKillMessageAndKeepsBackgroundUnits(t *tes
 	for _, want := range []string{"你被击杀", "●", "☠"} {
 		if !strings.Contains(mapView, want) {
 			t.Fatalf("online map should keep active background units while overlaying %q:\n%s", want, mapView)
+		}
+	}
+}
+
+func TestOnlineLocalKillShowsCenteredKillBannerAndExplosion(t *testing.T) {
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenOnline
+	model.onlineLocalID = "host"
+	model.onlineSnapshot = &game.OnlineSnapshot{
+		Map: tuiTestArena(
+			[]string{
+				"#######",
+				"#.....#",
+				"#.....#",
+				"#######",
+			},
+			game.Position{X: 1, Y: 1},
+			nil,
+		),
+		Players: []game.OnlinePlayerSnapshot{
+			{ID: "host", Nickname: "Ace", Position: game.Position{X: 1, Y: 1}, Aim: game.DirectionEast, Alive: true, Health: game.StartingHealth, IsHost: true},
+			{ID: "p1", Nickname: "Guest", Position: game.Position{X: 3, Y: 1}, Aim: game.DirectionWest, Alive: false, Health: 0},
+		},
+		Computers: []game.OnlineComputerSnapshot{
+			{ID: "cpu-1", Nickname: "AI-1", Position: game.Position{X: 5, Y: 2}, Aim: game.DirectionWest, Alive: true, Health: game.StartingHealth},
+		},
+		Tracers: []game.Tracer{
+			{
+				Cells:          []game.Position{{X: 2, Y: 1}, {X: 3, Y: 1}},
+				Impact:         game.ShotImpactCombatant,
+				ImpactPosition: game.Position{X: 3, Y: 1},
+				Eliminated:     true,
+			},
+		},
+		Events:  []string{"Ace 淘汰 Guest。"},
+		Outcome: game.OutcomeActive,
+	}
+
+	mapView := strings.Join(renderOnlineMap(*model.onlineSnapshot, model.onlineLocalID), "\n")
+	for _, want := range []string{"击杀 Guest", "K!", "✹", "☠"} {
+		if !strings.Contains(mapView, want) {
+			t.Fatalf("online local kill map should show %q and keep background units:\n%s", want, mapView)
 		}
 	}
 }

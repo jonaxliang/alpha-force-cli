@@ -464,13 +464,13 @@ func (m Model) View() string {
 	b.WriteString(m.status)
 	b.WriteString("\n\n")
 	if m.screen == screenSolo {
-		b.WriteString(dashboardControlsTitleStyle.Render("CONTROLS / 操作"))
+		b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")))
 		b.WriteString("  ")
-		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 返回主菜单  Ctrl+C 退出", "WASD move  Q/E aim  Space/F fire  R reload  Esc main menu  Ctrl+C quit")))
+		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire  R reload  1-5道具  Esc返回  Ctrl+C退出", "WASD move  Q/E aim  Space/F fire  R reload  1-5 item  Esc menu  Ctrl+C quit")))
 	} else if m.screen == screenOnline {
-		b.WriteString(dashboardControlsTitleStyle.Render("CONTROLS / 操作"))
+		b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")))
 		b.WriteString("  ")
-		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire 开火  R reload 装弹  Esc 离开房间  Ctrl+C 退出", "WASD move  Q/E aim  Space/F fire  R reload  Esc leave room  Ctrl+C quit")))
+		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire  R reload  1-5道具  Esc离开  Ctrl+C退出", "WASD move  Q/E aim  Space/F fire  R reload  1-5 item  Esc leave  Ctrl+C quit")))
 	} else if m.screen == screenLobby {
 		b.WriteString(m.tr("操作：Host 按 Enter 或 S 开始，Esc 返回主菜单，Ctrl+C 退出。", "Controls: Host presses Enter or S to start, Esc returns to main menu, Ctrl+C quits."))
 	} else {
@@ -614,20 +614,18 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		case "Mouse Input":
 			m.settings.MouseInput = !m.settings.MouseInput
 			if m.settings.MouseInput {
-				m.status = m.tr("鼠标输入已开启。", "Mouse input preference enabled.")
-				return m, tea.EnableMouseCellMotion
+				m.status = m.tr("鼠标输入已开启，正在保存。", "Mouse input preference enabled. Saving.")
+				return m, tea.Batch(tea.EnableMouseCellMotion, saveSettings(m.settings))
 			}
-			m.status = m.tr("鼠标输入已关闭。", "Mouse input preference disabled.")
-			return m, tea.DisableMouse
+			m.status = m.tr("鼠标输入已关闭，正在保存。", "Mouse input preference disabled. Saving.")
+			return m, tea.Batch(tea.DisableMouse, saveSettings(m.settings))
 		case "Language":
 			m.settings.Language = m.settings.Language.Toggle()
 			if m.settings.Language.IsEnglish() {
-				m.status = "Language switched to English. Choose Save Settings to persist it."
+				m.status = "Language switched to English. Saving."
 			} else {
-				m.status = "语言已切换为中文。选择保存设置后会持久化。"
+				m.status = "语言已切换为中文，正在保存。"
 			}
-		case "Save Settings":
-			m.status = m.tr("正在保存设置...", "Saving settings...")
 			return m, saveSettings(m.settings)
 		case "Reset Settings":
 			disableMouse := m.settings.MouseInput
@@ -687,8 +685,8 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.settings.Nickname = value
 			m.input.Blur()
 			m.screen = screenSettings
-			m.status = m.tr("昵称已更新。选择保存设置后会持久化。", "Nickname updated. Choose Save Settings to persist it.")
-			return m, nil
+			m.status = m.tr("昵称已更新，正在保存。", "Nickname updated. Saving.")
+			return m, saveSettings(m.settings)
 		case screenEditPort:
 			port, err := strconv.Atoi(value)
 			if err != nil || port <= 0 || port > 65535 {
@@ -698,8 +696,8 @@ func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.settings.DefaultPort = port
 			m.input.Blur()
 			m.screen = screenSettings
-			m.status = m.tr("默认端口已更新。选择保存设置后会持久化。", "Default port updated. Choose Save Settings to persist it.")
-			return m, nil
+			m.status = m.tr("默认端口已更新，正在保存。", "Default port updated. Saving.")
+			return m, saveSettings(m.settings)
 		case screenJoinHost:
 			if value == "" {
 				m.status = m.tr("必须输入 Host IP。请输入 Host Lobby 显示的局域网 IP。", "Host IP is required. Enter the LAN IP shown in the Host Lobby.")
@@ -784,7 +782,6 @@ func (m Model) settingsView() string {
 		m.tr("当前昵称: ", "Nickname: ") + m.settings.Nickname,
 		fmt.Sprintf(m.tr("默认端口: %d", "Default Port: %d"), m.settings.DefaultPort),
 		m.tr("鼠标输入: ", "Mouse Input: ") + m.onOff(m.settings.MouseInput),
-		m.tr("保存设置", "Save Settings"),
 		m.tr("重置配置", "Reset Settings"),
 		m.tr("语言: ", "Language: ") + m.language().DisplayName(),
 		m.tr("返回", "Back"),
@@ -850,7 +847,7 @@ func menuItems() []string {
 }
 
 func settingsItems() []string {
-	return []string{"Nickname", "Default Port", "Mouse Input", "Save Settings", "Reset Settings", "Language", "Back"}
+	return []string{"Nickname", "Default Port", "Mouse Input", "Reset Settings", "Language", "Back"}
 }
 
 func padMenuLabel(label string) string {

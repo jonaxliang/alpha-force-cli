@@ -17,6 +17,7 @@ import (
 	"github.com/muesli/termenv"
 
 	"alpha-force-cli/internal/config"
+	"alpha-force-cli/internal/i18n"
 	"alpha-force-cli/internal/tui"
 )
 
@@ -52,18 +53,24 @@ func main() {
 		fatal(err)
 	}
 
+	renderScreenshots(outDir, i18n.LanguageEnglish, "main-menu.svg", "solo-mode.svg")
+	renderScreenshots(outDir, i18n.LanguageChinese, "main-menu-zh.svg", "solo-mode-zh.svg")
+}
+
+func renderScreenshots(outDir string, language i18n.Language, mainMenuFile string, soloModeFile string) {
 	settings := config.DefaultSettings()
 	settings.Nickname = "Ace"
 	settings.SetupComplete = true
+	settings.Language = language
 	model := tui.NewModel(settings, nil)
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	model = updated.(tui.Model)
 
-	writeSVG(filepath.Join(outDir, "main-menu.svg"), model.View())
+	writeSVG(filepath.Join(outDir, mainMenuFile), model.View())
 
 	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
 	model = updated.(tui.Model)
-	writeSVG(filepath.Join(outDir, "solo-mode.svg"), model.View())
+	writeSVG(filepath.Join(outDir, soloModeFile), model.View())
 }
 
 func writeSVG(path string, terminalOutput string) {

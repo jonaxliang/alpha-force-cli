@@ -78,6 +78,7 @@ type Combatant struct {
 	Hits              int
 	DamageDealt       int
 	DamageTaken       int
+	Inventory         []InventoryItem
 	AmmoCurrent       int
 	AmmoMax           int
 	Reloading         bool
@@ -98,6 +99,8 @@ type Match struct {
 	outcome                   Outcome
 	openingCountdownRemaining time.Duration
 	elapsed                   time.Duration
+	items                     []GroundItem
+	smokes                    []SmokeCloud
 }
 
 func NewSoloMatch(localNickname string) *Match {
@@ -135,6 +138,7 @@ func NewMatchWithLanguage(arena Map, localNickname string, opponentCount int, la
 			AmmoMax:     BasicRifleMagazineSize,
 		},
 		language: i18n.NormalizeLanguage(language),
+		items:    defaultGroundItems(arena),
 	}
 
 	for i := 0; i < opponentCount; i++ {
@@ -222,6 +226,7 @@ func (m *Match) MoveLocal(direction Direction) bool {
 		return false
 	}
 	m.local.Position = next
+	_ = m.PickupLocalItem()
 	return true
 }
 

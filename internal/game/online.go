@@ -22,23 +22,25 @@ type OnlineInput struct {
 	Aim      *Direction `json:"aim,omitempty"`
 	Fire     bool       `json:"fire,omitempty"`
 	Reload   bool       `json:"reload,omitempty"`
+	UseSlot  int        `json:"use_slot,omitempty"`
 }
 
 type OnlinePlayerSnapshot struct {
-	ID                string        `json:"id"`
-	Nickname          string        `json:"nickname"`
-	Position          Position      `json:"position"`
-	Aim               Direction     `json:"aim"`
-	Alive             bool          `json:"alive"`
-	Health            int           `json:"health"`
-	AmmoCurrent       int           `json:"ammo_current"`
-	AmmoMax           int           `json:"ammo_max"`
-	Reloading         bool          `json:"reloading,omitempty"`
-	ReloadRemaining   time.Duration `json:"reload_remaining,omitempty"`
-	CooldownRemaining time.Duration `json:"cooldown_remaining,omitempty"`
-	Eliminations      int           `json:"eliminations,omitempty"`
-	IsHost            bool          `json:"is_host,omitempty"`
-	Disconnected      bool          `json:"disconnected,omitempty"`
+	ID                string          `json:"id"`
+	Nickname          string          `json:"nickname"`
+	Position          Position        `json:"position"`
+	Aim               Direction       `json:"aim"`
+	Alive             bool            `json:"alive"`
+	Health            int             `json:"health"`
+	AmmoCurrent       int             `json:"ammo_current"`
+	AmmoMax           int             `json:"ammo_max"`
+	Reloading         bool            `json:"reloading,omitempty"`
+	ReloadRemaining   time.Duration   `json:"reload_remaining,omitempty"`
+	CooldownRemaining time.Duration   `json:"cooldown_remaining,omitempty"`
+	Eliminations      int             `json:"eliminations,omitempty"`
+	Inventory         []InventoryItem `json:"inventory,omitempty"`
+	IsHost            bool            `json:"is_host,omitempty"`
+	Disconnected      bool            `json:"disconnected,omitempty"`
 }
 
 type OnlineComputerSnapshot struct {
@@ -64,6 +66,8 @@ type OnlineSnapshot struct {
 	Computers                 []OnlineComputerSnapshot `json:"computers,omitempty"`
 	Tracers                   []Tracer                 `json:"tracers,omitempty"`
 	Events                    []string                 `json:"events,omitempty"`
+	GroundItems               []GroundItem             `json:"ground_items,omitempty"`
+	SmokeClouds               []SmokeCloud             `json:"smoke_clouds,omitempty"`
 	Outcome                   Outcome                  `json:"outcome,omitempty"`
 	WinnerID                  string                   `json:"winner_id,omitempty"`
 	WinnerName                string                   `json:"winner_name,omitempty"`
@@ -87,6 +91,8 @@ type OnlineMatch struct {
 	tick                      uint64
 	openingCountdownRemaining time.Duration
 	elapsed                   time.Duration
+	items                     []GroundItem
+	smokes                    []SmokeCloud
 }
 
 func NewOnlineMatch(arena Map, players []OnlinePlayer) (*OnlineMatch, error) {
@@ -109,6 +115,7 @@ func NewOnlineMatchWithLanguage(arena Map, players []OnlinePlayer, language i18n
 		pending:      make(map[string]OnlineInput),
 		disconnected: make(map[string]bool),
 		language:     i18n.NormalizeLanguage(language),
+		items:        defaultGroundItems(arena),
 	}
 	match.events = []string{match.onlineMatchStartedEvent()}
 
@@ -154,6 +161,9 @@ func (m *OnlineMatch) ApplyInput(input OnlineInput) {
 		}
 		input.Fire = input.Fire || existing.Fire
 		input.Reload = input.Reload || existing.Reload
+		if input.UseSlot == 0 {
+			input.UseSlot = existing.UseSlot
+		}
 	}
 	m.pending[input.PlayerID] = input
 }
@@ -273,6 +283,7 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		delta = 0
 	}
 	m.advanceOnlineTracers(delta)
+	m.smokes = advanceSmokeClouds(m.smokes, delta)
 	if m.inOpeningCountdown() {
 		m.advanceOpeningCountdown(delta)
 		clear(m.pending)
@@ -306,7 +317,12 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 			next := player.Position.Add(input.Move.Delta())
 			if m.arena.IsPassable(next) && !m.isOccupiedByOther(next, player.ID) {
 				player.Position = next
+				_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
 			}
+		}
+		if input.UseSlot > 0 {
+			_ = useInventorySlot(m.language, player, input.UseSlot, &m.smokes, m.addEvent)
+			_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
 		}
 		if input.Reload {
 			if startReload(player) {
@@ -345,6 +361,7 @@ func (m *OnlineMatch) Snapshot() OnlineSnapshot {
 			ReloadRemaining:   player.ReloadRemaining,
 			CooldownRemaining: player.CooldownRemaining,
 			Eliminations:      player.Eliminations,
+			Inventory:         append([]InventoryItem(nil), player.Inventory...),
 			IsHost:            player.ID == "host",
 			Disconnected:      m.disconnected[player.ID],
 		}
@@ -374,6 +391,8 @@ func (m *OnlineMatch) Snapshot() OnlineSnapshot {
 		Computers:                 computers,
 		Tracers:                   cloneTracers(m.tracers),
 		Events:                    append([]string(nil), m.events...),
+		GroundItems:               append([]GroundItem(nil), m.items...),
+		SmokeClouds:               append([]SmokeCloud(nil), m.smokes...),
 		Outcome:                   m.outcome,
 		WinnerID:                  m.winnerID,
 		WinnerName:                m.winnerName,
@@ -516,6 +535,11 @@ func (m *OnlineMatch) traceOnlineShot(shooterID string, start Position, directio
 			trace.Position = position
 			return trace
 		}
+		if smokeBlocksPosition(m.smokes, position) {
+			trace.Impact = ShotImpactSmoke
+			trace.Position = position
+			return trace
+		}
 
 		if target := m.aliveOnlineCombatantAt(position, shooterID); target != nil {
 			trace.Impact = ShotImpactCombatant
@@ -629,6 +653,7 @@ func (m *OnlineMatch) onlineAIWorldFor(computer *Combatant) ai.World {
 		Height:   m.arena.Height,
 		Tiles:    tilesToAI(m.arena.Tiles),
 		Occupied: occupied,
+		Smoke:    smokesToAI(m.smokes),
 		Self: ai.Combatant{
 			ID:                 computer.ID,
 			Position:           positionToAI(computer.Position),

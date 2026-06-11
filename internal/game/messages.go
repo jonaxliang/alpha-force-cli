@@ -92,6 +92,20 @@ func blockedShotEvent(language i18n.Language, shooter string, impact ShotImpact)
 	return fmt.Sprintf("%s 的射击被%s阻挡。", shooter, shotImpactChinese(impact))
 }
 
+func pickedUpItemEvent(language i18n.Language, nickname string, kind ItemKind, slot int) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("%s picked up %s in slot %d.", nickname, itemName(language, kind), slot)
+	}
+	return fmt.Sprintf("%s 拾取%s到栏位 %d。", nickname, itemName(language, kind), slot)
+}
+
+func usedItemEvent(language i18n.Language, nickname string, kind ItemKind) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("%s used %s.", nickname, itemName(language, kind))
+	}
+	return fmt.Sprintf("%s 使用%s。", nickname, itemName(language, kind))
+}
+
 func missedShotEvent(language i18n.Language, shooter string) string {
 	if language.IsEnglish() {
 		return fmt.Sprintf("%s fired and missed.", shooter)
@@ -161,6 +175,8 @@ func shotImpactEnglish(impact ShotImpact) string {
 		return "a wall"
 	case ShotImpactHalfCover:
 		return "half cover"
+	case ShotImpactSmoke:
+		return "smoke"
 	default:
 		return "cover"
 	}
