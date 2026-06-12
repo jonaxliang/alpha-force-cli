@@ -16,9 +16,9 @@ import (
 	"github.com/mattn/go-runewidth"
 	"github.com/muesli/termenv"
 
-	"alpha-force-cli/internal/config"
-	"alpha-force-cli/internal/i18n"
-	"alpha-force-cli/internal/tui"
+	"github.com/jonaxliang/alpha-force-cli/internal/config"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/tui"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 )
 
 func withUserConfigDir(t *testing.T) string {

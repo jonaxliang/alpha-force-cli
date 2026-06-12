@@ -3,7 +3,7 @@ package ai_test
 import (
 	"testing"
 
-	"alpha-force-cli/internal/ai"
+	"github.com/jonaxliang/alpha-force-cli/internal/ai"
 )
 
 func TestDecideChoosesNearestHostilePlayerTarget(t *testing.T) {

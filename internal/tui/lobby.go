@@ -7,8 +7,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"alpha-force-cli/internal/i18n"
-	"alpha-force-cli/internal/lan"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/lan"
 )
 
 func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {

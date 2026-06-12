@@ -3,7 +3,7 @@ package game
 import (
 	"fmt"
 
-	"alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 )
 
 func (m *Match) computerOpponentsDeployedEvent() string {

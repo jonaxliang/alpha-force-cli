@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 func TestProtocolRoundTripLobbySnapshot(t *testing.T) {

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 type Client struct {

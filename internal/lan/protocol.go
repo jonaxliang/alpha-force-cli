@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 const (

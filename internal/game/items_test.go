@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"alpha-force-cli/internal/ai"
+	"github.com/jonaxliang/alpha-force-cli/internal/ai"
 )
 
 func TestLocalPickupStoresItemsInFirstFiveSlots(t *testing.T) {

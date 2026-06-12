@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"alpha-force-cli/internal/ai"
-	"alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/ai"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 )
 
 const (

@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -258,9 +258,12 @@ func (m Model) renderOnlineStatusPanel() []string {
 	}
 	unitLegend := m.tr("图例: ▲ 你 | ● 其他 Player/Host | ☠ Computer Opponent", "Legend: ▲ you | ● other Player/Host | ☠ Computer Opponent")
 	tileLegend := m.tr("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰", "█ Wall | ▰ Half Cover | × trail | !! hit | K! kill | ## blocked | × down")
+	itemLegend := itemLegendForLanguage(m.english(), m.matchMapCellWidth())
 	if m.matchMapCellWidth() != tacticalCellWidth {
 		unitLegend = m.tr("图例: ▲你 ●Player ☠AI", "Legend: ▲you ●Player ☠AI")
+		unitLegend += compactItemLegendSuffixForLanguage(m.english(), m.matchMapCellWidth())
 		tileLegend = m.tr("█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰", "█wall ▰cover ×trail !!hit K!kill ##block ×down")
+		itemLegend = ""
 	}
 	lines = append(lines,
 		"",
@@ -269,6 +272,9 @@ func (m Model) renderOnlineStatusPanel() []string {
 		hudMutedStyle.Render(unitLegend),
 		hudMutedStyle.Render(tileLegend),
 	)
+	if itemLegend != "" {
+		lines = append(lines, hudMutedStyle.Render(itemLegend))
+	}
 	if snapshot.Settlement != nil {
 		lines = append(lines, settlementLinesForLanguage(*snapshot.Settlement, m.onlineLocalID, m.english())...)
 	}

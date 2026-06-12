@@ -3,7 +3,7 @@ package game_test
 import (
 	"testing"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 func TestAcceptanceSoloFlowCoversMovementCombatReloadEliminationAndVictory(t *testing.T) {

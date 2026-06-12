@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 )
 
 const (

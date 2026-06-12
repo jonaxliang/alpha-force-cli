@@ -9,10 +9,10 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"alpha-force-cli/internal/config"
-	"alpha-force-cli/internal/game"
-	"alpha-force-cli/internal/i18n"
-	"alpha-force-cli/internal/lan"
+	"github.com/jonaxliang/alpha-force-cli/internal/config"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/lan"
 )
 
 const (

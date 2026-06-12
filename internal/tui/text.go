@@ -3,7 +3,7 @@ package tui
 import (
 	"fmt"
 
-	"alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 )
 
 func (m Model) language() i18n.Language {

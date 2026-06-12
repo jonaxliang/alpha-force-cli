@@ -1,7 +1,7 @@
 bin/
 release/
-alpha-force
+issues/
+/alpha-force
 *.test
 coverage.out
 .DS_Store
-.superpowers/

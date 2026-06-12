@@ -21,8 +21,6 @@ go test ./internal/game ./internal/ai ./internal/lan ./internal/tui
 
 ## 手动 Solo Mode 检查清单
 
-本轮手动状态：尚未在交互式终端中完成。
-
 手动验证步骤：
 
 1. 运行 `go run -buildvcs=false ./cmd/alpha-force`。
@@ -37,8 +35,6 @@ go test ./internal/game ./internal/ai ./internal/lan ./internal/tui
 10. 确认地图/图例在视觉上区分 Player（`@`）和 Computer Opponent（`C`）。
 
 ## 手动双人 LAN 检查清单
-
-本轮手动状态：尚未在两个交互式终端中完成。
 
 在单机或 LAN 上手动验证：
 

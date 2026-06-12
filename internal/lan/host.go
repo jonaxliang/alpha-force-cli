@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"alpha-force-cli/internal/game"
-	"alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 )
 
 const maxLobbyPlayers = 8

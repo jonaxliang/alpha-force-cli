@@ -6,7 +6,7 @@ import (
 
 	"github.com/charmbracelet/lipgloss"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 const (
@@ -309,9 +309,15 @@ func tacticalTileStyle(tile game.Tile, position game.Position) lipgloss.Style {
 func tacticalItemCell(kind game.ItemKind, cellWidth int) (string, lipgloss.Style) {
 	switch kind {
 	case game.ItemMedkit:
-		return padTacticalText("+", cellWidth), tacticalMedkitStyle
+		if cellWidth == compactTacticalCellWidth {
+			return padTacticalText("+", cellWidth), tacticalMedkitStyle
+		}
+		return padTacticalText("+M", cellWidth), tacticalMedkitStyle
 	case game.ItemSmokeGrenade:
-		return padTacticalText("S", cellWidth), tacticalSmokeItemStyle
+		if cellWidth == compactTacticalCellWidth {
+			return padTacticalText("~", cellWidth), tacticalSmokeItemStyle
+		}
+		return padTacticalText("~S", cellWidth), tacticalSmokeItemStyle
 	default:
 		return padTacticalText("?", cellWidth), tacticalSmokeItemStyle
 	}

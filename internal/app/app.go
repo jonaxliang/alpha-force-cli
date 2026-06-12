@@ -5,8 +5,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"alpha-force-cli/internal/config"
-	"alpha-force-cli/internal/tui"
+	"github.com/jonaxliang/alpha-force-cli/internal/config"
+	"github.com/jonaxliang/alpha-force-cli/internal/tui"
 )
 
 func Run() error {

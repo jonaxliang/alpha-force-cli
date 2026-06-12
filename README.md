@@ -197,7 +197,7 @@ By default, macOS builds produce `.tar.gz` archives for `darwin/arm64` and `darw
 
 ### License
 
-This repository does not currently include a `LICENSE` file. Before public open-source release, the repository owner should confirm the license and add the corresponding `LICENSE` file. Until then, external users should not assume that open-source usage rights have been granted.
+Alpha Force CLI is released under the [MIT License](LICENSE).
 
 ## 中文
 
@@ -383,4 +383,4 @@ macOS 默认生成 `darwin/arm64` 和 `darwin/amd64` 的 `.tar.gz`，Windows 默
 
 ### 许可证
 
-仓库当前尚未包含 `LICENSE` 文件。正式开源发布前请由仓库所有者确认许可证，并添加对应的 `LICENSE` 文件；在此之前，外部用户不应假设本项目已授予开源使用权。
+Alpha Force CLI 使用 [MIT License](LICENSE) 开源。

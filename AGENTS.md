@@ -1,68 +1,117 @@
-# Alpha Force CLI 智能体指南
+# Alpha Force CLI Agent Guide
 
-## 项目概览
+## Project Overview
 
-Alpha Force CLI 是一个 Go + Bubble Tea 终端游戏。应用包含 Solo Mode 和 LAN Online Room Mode，核心规则是半实时固定 tick 的上帝视角战术射击。
+Alpha Force CLI is a Go and Bubble Tea terminal game. It includes offline `Solo Mode` and LAN `Online Room Mode`, with a semi-real-time fixed-tick top-down tactical shooter simulation.
 
-## 目录职责
+The core simulation must stay independent from terminal rendering and networking. Bubble Tea should translate user input into game commands, and the LAN layer should transport inputs and authoritative snapshots.
 
-- `cmd/alpha-force`：可执行入口。
-- `internal/app`：应用启动和顶层编排。
-- `internal/config`：本地设置加载与保存。
-- `internal/game`：地图、移动、战斗、胜负、快照等核心模拟。
-- `internal/ai`：Computer Opponent 的轻量 Cover AI。
-- `internal/lan`：LAN host/client 协议、lobby、快照广播和断线处理。
-- `internal/tui`：Bubble Tea 模型、输入翻译、菜单、HUD 和地图渲染。
-- `docs/issues/alpha-force-v1`：v1 issue 切片说明。
-- `docs/verification`：自动化验收和手动验收清单。
+## Repository Structure
 
-## 运行命令
+- `cmd/alpha-force`: executable entry point.
+- `internal/app`: application startup and top-level mode orchestration.
+- `internal/config`: local settings and embedded default configuration.
+- `internal/game`: maps, movement, combat, items, settlement, snapshots, and match rules.
+- `internal/ai`: lightweight Computer Opponent behavior.
+- `internal/lan`: LAN host/client protocol, lobby state, snapshot broadcast, and disconnect handling.
+- `internal/tui`: Bubble Tea model, input handling, menu screens, HUD, and tactical map rendering.
+- `docs/adr`: architecture decision records.
+- `docs/assets/readme`: generated README screenshots.
+- `docs/verification`: automated and manual verification checklists.
+- `scripts`: packaging and README screenshot generation helpers.
 
-当前工作区不是 Git checkout 时，运行和构建都使用 `-buildvcs=false`。
+## Common Commands
+
+Run the game from source:
 
 ```sh
 go run -buildvcs=false ./cmd/alpha-force
 ```
+
+Build a local binary:
 
 ```sh
 go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 ./bin/alpha-force
 ```
 
-## 验证命令
-
-修改 Go 代码后至少运行：
+Refresh README screenshots:
 
 ```sh
-gofmt -w ./cmd ./internal
+go run -buildvcs=false ./scripts/render_readme_screenshots.go
+```
+
+Package release archives:
+
+```sh
+./scripts/package.sh all 0.1.0
+```
+
+When working from a normal Git checkout, `-buildvcs=false` is optional. Keep it in examples that may run from exported source trees or workspaces without Git metadata.
+
+## Verification
+
+After changing Go code, run at least:
+
+```sh
+gofmt -w ./cmd ./internal ./scripts
 go test ./...
 ```
 
-涉及模拟、网络或 TUI 行为时，优先追加：
+For changes touching simulation, AI, networking, or TUI behavior, also run:
 
 ```sh
 go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui
 go vet ./...
 ```
 
-## 实现约束
+For documentation-only changes, tests are usually not required unless examples, commands, or generated assets were changed.
 
-- 保持核心模拟独立于 Bubble Tea 和网络层。
-- Host-authoritative 规则必须保留：客户端只发送输入，Host 负责移动校验、战斗、AI、胜负和快照广播。
-- 客户端不得做位置预测，只能渲染 Host snapshot。
-- Online Room Mode 最多 8 名 human Players。
-- Computer Opponent 数量规则：至少 2，通常为每名 Player 2 个，最多 12。
-- Basic Rifle 参数不得随意改变：25 damage、8 rounds、0.4 秒冷却、1.5 秒装弹。
-- 最小终端尺寸保持 `100x32`。
-- Player 和 Computer Opponent 的终端标识必须清晰区分。
+## Architecture Rules
 
-## 文案要求
+- Keep `internal/game` free of Bubble Tea, terminal styling, and LAN transport dependencies.
+- Preserve the host-authoritative model in `Online Room Mode`.
+- Clients may send inputs only. The Host owns movement validation, combat resolution, AI, settlement, and snapshot broadcast.
+- Clients must not predict authoritative positions; render the latest Host snapshot instead.
+- Do not move game rules into `internal/tui` or `internal/lan`.
+- Use explicit input commands and snapshots/events as the boundary between simulation, UI, and networking.
+- Keep public package surface minimal; this is an application, not a library.
 
-- 面向用户的新增标识文本、菜单文本、状态文本和错误提示优先使用中文。
-- 如果需要保留已有英文术语，如 `Solo Mode`、`Online Room Mode`、`Host`、`Lobby`，可以在中文句子中直接使用。
-- 错误提示要可操作，例如说明检查端口、Host IP、终端尺寸或连接状态。
+## Gameplay Constraints
 
-## 特殊触发
+- `Online Room Mode` supports at most 8 human Players.
+- Computer Opponent count is at least 2, normally 2 per Player, and no more than 12.
+- Basic Rifle parameters are fixed unless a gameplay change intentionally updates all related tests and docs:
+  - 25 damage
+  - 8 rounds
+  - 0.4 second fire cooldown
+  - 1.5 second reload time
+- Minimum terminal size is `100x32`.
+- Player and Computer Opponent markers must remain visually distinct.
 
-- 当用户输入 `/graphify` 时，先调用 `graphify` skill，再执行其他操作。
+## TUI and Copy Guidelines
 
+- The app is bilingual. Add user-facing text through the existing i18n patterns instead of hard-coding one language in only one view.
+- Preserve established mode terms such as `Solo Mode`, `Online Room Mode`, `Host`, `Lobby`, `Player`, and `Computer Opponent`.
+- Error messages should be actionable. Mention the likely fix when relevant, such as checking the Host IP, port, LAN connectivity, terminal size, or connection state.
+- Keep terminal UI dense and readable. Avoid decorative text that reduces map or HUD clarity.
+
+## Networking Guidelines
+
+- Treat the Host as authoritative even in local tests.
+- Reject or ignore malformed network messages without crashing the Host.
+- Keep reconnect and disconnect behavior consistent with the documented room rules.
+- Avoid adding internet matchmaking, relay servers, NAT traversal, or public room discovery unless the project scope explicitly changes.
+
+## Documentation Guidelines
+
+- Keep README user-focused: features, screenshots, setup, controls, LAN flow, configuration, development, release packaging, and license.
+- Use ADRs for architectural decisions that affect long-term maintenance.
+- Keep verification docs focused on repeatable checks.
+- Do not commit local planning notes, generated release archives, local binaries, or private workflow files.
+
+## Git Hygiene
+
+- Keep commits focused and use clear messages such as `feat: ...`, `fix: ...`, `docs: ...`, `test: ...`, or `chore: ...`.
+- Do not rewrite public history unless removing sensitive information or correcting repository ownership metadata before wider use.
+- Do not commit files under `bin/`, `release/`, `issues/`, or other ignored local-only directories.

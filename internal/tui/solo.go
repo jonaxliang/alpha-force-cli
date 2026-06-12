@@ -7,7 +7,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 const (
@@ -240,9 +240,12 @@ func (m Model) renderStatusPanel() []string {
 	}
 	unitLegend := m.tr("图例: ▲ 本地 Player | ☠ Computer Opponent", "Legend: ▲ Local Player | ☠ Computer Opponent")
 	tileLegend := m.tr("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰", "█ Wall | ▰ Half Cover | × trail | !! hit | K! kill | ## blocked | × down")
+	itemLegend := itemLegendForLanguage(m.english(), m.matchMapCellWidth())
 	if m.matchMapCellWidth() != tacticalCellWidth {
 		unitLegend = m.tr("图例: ▲你 ☠AI", "Legend: ▲you ☠AI")
+		unitLegend += compactItemLegendSuffixForLanguage(m.english(), m.matchMapCellWidth())
 		tileLegend = m.tr("█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰", "█wall ▰cover ×trail !!hit K!kill ##block ×down")
+		itemLegend = ""
 	}
 	lines = append(lines,
 		fmt.Sprintf(m.tr("%s  瞄准: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), reloadLineForLanguage(local, m.english()), local.Aim.String(), local.Eliminations),
@@ -255,6 +258,9 @@ func (m Model) renderStatusPanel() []string {
 		hudMutedStyle.Render(unitLegend),
 		hudMutedStyle.Render(tileLegend),
 	)
+	if itemLegend != "" {
+		lines = append(lines, hudMutedStyle.Render(itemLegend))
+	}
 	if m.match.Outcome() != game.OutcomeActive {
 		lines = append(lines, settlementLinesForLanguage(m.match.Settlement(), m.match.LocalPlayer().ID, m.english())...)
 		lines = append(lines, hudGoodStyle.Render(m.tr("重新开游戏：R 重开，Enter 重开，Esc 返回主界面。", "Restart match: R or Enter restarts, Esc returns to main menu.")))
@@ -590,6 +596,32 @@ func inventorySummaryForLanguage(inventory []game.InventoryItem, english bool) s
 		parts = append(parts, fmt.Sprintf("%d:%s", i+1, inventory[i].Kind.String()))
 	}
 	return strings.Join(parts, "  ")
+}
+
+func itemLegendForLanguage(english bool, cellWidth int) string {
+	if cellWidth == compactTacticalCellWidth {
+		if english {
+			return "Items: + Medkit | ~ Smoke | ▒ smoke cloud"
+		}
+		return "道具: + 医疗包 | ~ 烟雾弹 | ▒ 烟雾区"
+	}
+	if english {
+		return "Items: +M Medkit | ~S Smoke Grenade | ▒ smoke cloud"
+	}
+	return "道具: +M 医疗包 | ~S 烟雾弹 | ▒ 烟雾区"
+}
+
+func compactItemLegendSuffixForLanguage(english bool, cellWidth int) string {
+	if cellWidth == compactTacticalCellWidth {
+		if english {
+			return " | + med ~ smoke"
+		}
+		return " | +医疗 ~烟雾"
+	}
+	if english {
+		return " | +M med ~S smoke"
+	}
+	return " | +M医疗 ~S烟雾"
 }
 
 func textForLanguage(chinese string, englishText string, english bool) string {

@@ -12,10 +12,10 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
 
-	"alpha-force-cli/internal/config"
-	"alpha-force-cli/internal/game"
-	"alpha-force-cli/internal/i18n"
-	"alpha-force-cli/internal/lan"
+	"github.com/jonaxliang/alpha-force-cli/internal/config"
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
+	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
+	"github.com/jonaxliang/alpha-force-cli/internal/lan"
 )
 
 func TestMenuViewShowsRequiredEntries(t *testing.T) {
@@ -309,6 +309,39 @@ func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo mode view missing %q:\n%s", want, view)
+		}
+	}
+}
+
+func TestTacticalMapRendersReadableItemMarkersAndLegend(t *testing.T) {
+	arena := tuiTestArena(
+		[]string{
+			"#####",
+			"#...#",
+			"#####",
+		},
+		game.Position{X: 1, Y: 1},
+		nil,
+	)
+	items := []game.GroundItem{
+		{ID: "med-1", Kind: game.ItemMedkit, Position: game.Position{X: 1, Y: 1}},
+		{ID: "smoke-1", Kind: game.ItemSmokeGrenade, Position: game.Position{X: 3, Y: 1}},
+	}
+
+	mapView := strings.Join(renderTacticalMapStateWithOverlay(arena, nil, nil, items, nil, "", tacticalCellWidth), "\n")
+	for _, want := range []string{"+M", "~S"} {
+		if !strings.Contains(mapView, want) {
+			t.Fatalf("tactical map should render readable item marker %q:\n%s", want, mapView)
+		}
+	}
+
+	model := NewModel(config.DefaultSettings(), nil)
+	model.screen = screenSolo
+	model.match = game.NewMatch(arena, "Ace", 0)
+	statusView := strings.Join(model.renderStatusPanel(), "\n")
+	for _, want := range []string{"+M 医疗包", "~S 烟雾弹"} {
+		if !strings.Contains(statusView, want) {
+			t.Fatalf("solo status panel should explain item marker %q:\n%s", want, statusView)
 		}
 	}
 }

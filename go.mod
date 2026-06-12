@@ -1,4 +1,4 @@
-module alpha-force-cli
+module github.com/jonaxliang/alpha-force-cli
 
 go 1.24.2
 
