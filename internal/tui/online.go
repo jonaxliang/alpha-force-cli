@@ -36,9 +36,7 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	key := msg.String()
 	if arrowDir, ok := cardinalArrowDirection(key); ok {
-		dir, stamp := resolveArrowAimDirection(arrowDir, m.lastAimArrow, m.lastAimArrowAt, time.Now())
-		m.lastAimArrow = arrowDir
-		m.lastAimArrowAt = stamp
+		dir := m.snapAimArrow(arrowDir)
 		m.sendOnlineInput(inputWithAim(dir))
 		return m, nil
 	}
@@ -63,12 +61,7 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "z", "Z":
 		m.sendOnlineMove(m.localOnlineAim(), true)
 	case "c", "C", "tab":
-		m.aimLock = !m.aimLock
-		if m.aimLock {
-			m.status = m.tr("瞄准锁定已开启：移动时保持当前瞄准方向（战术平移）。", "Aim lock ON: strafing preserves your current aim direction.")
-		} else {
-			m.status = m.tr("瞄准锁定已关闭：移动时自动面向前进方向。", "Aim lock OFF: movement turns your aim toward travel direction.")
-		}
+		m.toggleAimLock()
 	case "x", "X":
 		m.sendOnlineInput(game.OnlineInput{Recon: true})
 	case "q", "Q":
@@ -98,11 +91,8 @@ func (m Model) updateOnlineMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	mouse := tea.MouseEvent(msg)
-	arena := m.onlineSnapshot.Map
-	originX := mapOriginX + m.matchViewLeftPadding()
-	mapY := mouse.Y - m.soloMapOriginY() - tacticalMapGridOffsetY
-	mapX := (mouse.X - originX - tacticalMapGridOffsetX) / m.matchMapCellWidth()
-	if mapX < 0 || mapY < 0 || mapX >= arena.Width || mapY >= arena.Height {
+	mapX, mapY, ok := m.mouseToMapCell(mouse, m.onlineSnapshot.Map)
+	if !ok {
 		return m, nil
 	}
 
@@ -232,39 +222,12 @@ func (m Model) onlineView() string {
 	b.WriteString("  ")
 	b.WriteString(hudMutedStyle.Render(m.tr("Online Room Mode · 烽火地带", "Online Room Mode · Hazard Ops")))
 	b.WriteByte('\n')
-	lineCount := len(mapLines)
-	if len(panelLines) > lineCount {
-		lineCount = len(panelLines)
-	}
-	for i := 0; i < lineCount; i++ {
-		if i < len(mapLines) {
-			b.WriteString(mapLines[i])
-		} else {
-			b.WriteString(tacticalMapBlankForCellWidth(m.onlineSnapshot.Map.Width, m.matchMapCellWidth()))
-		}
-		b.WriteString(hudMutedStyle.Render("  │  "))
-		if i < len(panelLines) {
-			b.WriteString(panelLines[i])
-		}
-		b.WriteByte('\n')
-	}
+	writeMatchColumns(&b, mapLines, panelLines, m.onlineSnapshot.Map.Width, m.matchMapCellWidth())
 	return strings.TrimRight(b.String(), "\n")
 }
 
 func renderOnlineMap(snapshot game.OnlineSnapshot, localID string) []string {
-	return renderOnlineMapForWidth(snapshot, localID, false)
-}
-
-func renderOnlineMapForWidth(snapshot game.OnlineSnapshot, localID string, compact bool) []string {
-	cellWidth := tacticalCellWidth
-	if compact {
-		cellWidth = compactTacticalCellWidth
-	}
-	return renderOnlineMapForCellWidth(snapshot, localID, cellWidth)
-}
-
-func renderOnlineMapForCellWidth(snapshot game.OnlineSnapshot, localID string, cellWidth int) []string {
-	return renderOnlineMapForCellWidthLanguage(snapshot, localID, cellWidth, false)
+	return renderOnlineMapForCellWidthLanguage(snapshot, localID, tacticalCellWidth, false)
 }
 
 func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID string, cellWidth int, english bool) []string {
@@ -402,15 +365,16 @@ func (m Model) renderOnlineStatusPanel() []string {
 		if alert := localDamageAlert(local.Nickname, local.Health, snapshot.Events); alert != "" {
 			lines = append(lines, hudBadStyle.Render(alert))
 		}
+		reload := weaponReloadLine(local.Reloading, local.ReloadRemaining, local.CooldownRemaining, m.english())
 		if compact {
 			lines = append(lines,
-				fmt.Sprintf(m.tr("%s  Aim: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), onlineReloadLineForLanguage(*local, m.english()), local.Aim.String(), local.Eliminations),
+				fmt.Sprintf(m.tr("%s  Aim: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), reload, local.Aim.String(), local.Eliminations),
 				extractionStatusLine(local.ExtractionProgress, local.Extracted, local.LootValue, local.LootCount, snapshot.Map.HasExtractionZone(), true, m.english())+"  "+aimLockStatusText(m.aimLock, m.english()),
 				m.tr("道具栏: ", "Inventory: ")+inventorySummaryForLanguage(local.Inventory, m.english()),
 			)
 		} else {
 			lines = append(lines,
-				fmt.Sprintf(m.tr("%s  Aim: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), onlineReloadLineForLanguage(*local, m.english()), local.Aim.String(), local.Eliminations),
+				fmt.Sprintf(m.tr("%s  Aim: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), reload, local.Aim.String(), local.Eliminations),
 				m.tr("道具栏: ", "Inventory: ")+inventorySummaryForLanguage(local.Inventory, m.english()),
 			)
 		}
@@ -505,29 +469,6 @@ func inputWithAim(direction game.Direction) game.OnlineInput {
 	return game.OnlineInput{Aim: &direction}
 }
 
-func onlineReloadLine(local game.OnlinePlayerSnapshot) string {
-	return onlineReloadLineForLanguage(local, false)
-}
-
-func onlineReloadLineForLanguage(local game.OnlinePlayerSnapshot, english bool) string {
-	if local.Reloading {
-		if english {
-			return fmt.Sprintf("Reloading: %.1fs", local.ReloadRemaining.Seconds())
-		}
-		return fmt.Sprintf("装弹中: %.1fs", local.ReloadRemaining.Seconds())
-	}
-	if local.CooldownRemaining > 0 {
-		if english {
-			return fmt.Sprintf("Reload: ready, cooldown %.1fs", local.CooldownRemaining.Seconds())
-		}
-		return fmt.Sprintf("装弹: 就绪，冷却 %.1fs", local.CooldownRemaining.Seconds())
-	}
-	if english {
-		return "Reload: ready"
-	}
-	return "装弹: 就绪"
-}
-
 func connectionText(connection string) string {
 	return connectionTextForLanguage(connection, false)
 }
@@ -620,11 +561,4 @@ func onlineComputerSummary(computers []game.OnlineComputerSnapshot) string {
 		return "all down"
 	}
 	return "none"
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
 }

@@ -95,51 +95,6 @@ func cloneSnapshot(snapshot *game.OnlineSnapshot) *game.OnlineSnapshot {
 	if snapshot == nil {
 		return nil
 	}
-	cloned := *snapshot
-	cloned.Map = game.Map{
-		Width:          snapshot.Map.Width,
-		Height:         snapshot.Map.Height,
-		Tiles:          append([]game.Tile(nil), snapshot.Map.Tiles...),
-		LocalSpawn:     snapshot.Map.LocalSpawn,
-		OpponentSpawns: append([]game.Position(nil), snapshot.Map.OpponentSpawns...),
-		PlayerSpawns:   append([]game.Position(nil), snapshot.Map.PlayerSpawns...),
-	}
-	cloned.Players = append([]game.OnlinePlayerSnapshot(nil), snapshot.Players...)
-	cloned.Computers = append([]game.OnlineComputerSnapshot(nil), snapshot.Computers...)
-	for i := range cloned.Players {
-		cloned.Players[i].Inventory = append([]game.InventoryItem(nil), snapshot.Players[i].Inventory...)
-	}
-	cloned.Tracers = make([]game.Tracer, len(snapshot.Tracers))
-	for i, tracer := range snapshot.Tracers {
-		cloned.Tracers[i] = game.Tracer{
-			Cells:          append([]game.Position(nil), tracer.Cells...),
-			Impact:         tracer.Impact,
-			ImpactPosition: tracer.ImpactPosition,
-			Eliminated:     tracer.Eliminated,
-			Remaining:      tracer.Remaining,
-		}
-	}
-	if len(snapshot.DashTrails) > 0 {
-		cloned.DashTrails = make([]game.DashTrail, len(snapshot.DashTrails))
-		for i, trail := range snapshot.DashTrails {
-			cloned.DashTrails[i] = game.DashTrail{
-				Cells:     append([]game.Position(nil), trail.Cells...),
-				Direction: trail.Direction,
-				Remaining: trail.Remaining,
-			}
-		}
-	}
-	cloned.ReconPulses = append([]game.ReconPulse(nil), snapshot.ReconPulses...)
-	cloned.Blasts = append([]game.BlastEffect(nil), snapshot.Blasts...)
-	cloned.Events = append([]string(nil), snapshot.Events...)
-	cloned.GroundItems = append([]game.GroundItem(nil), snapshot.GroundItems...)
-	cloned.SmokeClouds = append([]game.SmokeCloud(nil), snapshot.SmokeClouds...)
-	if snapshot.Settlement != nil {
-		settlement := *snapshot.Settlement
-		settlement.Players = append([]game.CombatantSettlement(nil), snapshot.Settlement.Players...)
-		settlement.Computers = append([]game.CombatantSettlement(nil), snapshot.Settlement.Computers...)
-		settlement.Events = append([]string(nil), snapshot.Settlement.Events...)
-		cloned.Settlement = &settlement
-	}
+	cloned := snapshot.Clone()
 	return &cloned
 }

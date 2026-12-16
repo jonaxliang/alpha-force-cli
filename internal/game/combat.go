@@ -406,37 +406,7 @@ type shotTrace struct {
 }
 
 func (m *Match) traceShot(shooterID string, start Position, direction Direction) shotTrace {
-	delta := direction.Delta()
-	position := start
-	trace := shotTrace{Impact: ShotImpactNone}
-
-	for {
-		position = position.Add(delta)
-		trace.Cells = append(trace.Cells, position)
-
-		switch m.arena.TileAt(position) {
-		case TileWall:
-			trace.Impact = ShotImpactWall
-			trace.Position = position
-			return trace
-		case TileHalfCover:
-			trace.Impact = ShotImpactHalfCover
-			trace.Position = position
-			return trace
-		}
-		if smokeBlocksPosition(m.smokes, position) {
-			trace.Impact = ShotImpactSmoke
-			trace.Position = position
-			return trace
-		}
-
-		if target := m.aliveCombatantAt(position, shooterID); target != nil {
-			trace.Impact = ShotImpactCombatant
-			trace.Position = position
-			trace.TargetID = target.ID
-			return trace
-		}
-	}
+	return traceShotRay(m.arena, m.smokes, shooterID, start, direction, m.aliveCombatantAt)
 }
 
 func (m *Match) aliveCombatantAt(position Position, excludeID string) *Combatant {
@@ -468,27 +438,11 @@ func (m *Match) isOccupied(position Position) bool {
 }
 
 func (m *Match) addTracer(trace shotTrace) {
-	if len(trace.Cells) == 0 {
-		return
-	}
-	m.tracers = append(m.tracers, Tracer{
-		Cells:          append([]Position(nil), trace.Cells...),
-		Impact:         trace.Impact,
-		ImpactPosition: trace.Position,
-		Eliminated:     trace.Eliminated,
-		Remaining:      TracerLifetime,
-	})
+	appendTracer(&m.tracers, trace)
 }
 
 func (m *Match) advanceTracers(delta time.Duration) {
-	active := m.tracers[:0]
-	for _, tracer := range m.tracers {
-		tracer.Remaining -= delta
-		if tracer.Remaining > 0 {
-			active = append(active, tracer)
-		}
-	}
-	m.tracers = active
+	m.tracers = advanceTracersSlice(m.tracers, delta)
 }
 
 func (m *Match) allCombatants() []*Combatant {
@@ -504,23 +458,9 @@ func (m *Match) advanceLocalExtraction(delta time.Duration) {
 	if m.outcome != OutcomeActive || !m.local.Alive {
 		return
 	}
-	if !m.arena.IsExtraction(m.local.Position) {
-		if m.local.ExtractionProgress > 0 {
-			m.local.ExtractionProgress = 0
-			m.addEvent(extractionCancelledEvent(m.language, m.local.Nickname))
-		}
-		return
-	}
-	if m.local.ExtractionProgress == 0 {
-		m.addEvent(extractionStartedEvent(m.language, m.local.Nickname))
-	}
-	m.local.ExtractionProgress += delta
-	if m.local.ExtractionProgress >= ExtractionDuration {
-		m.local.ExtractionProgress = ExtractionDuration
-		m.local.Extracted = true
+	if advanceCombatantExtraction(m.arena, &m.local, delta, m.language, m.addEvent) {
 		m.extracted = true
 		m.outcome = OutcomeVictory
-		m.addEvent(extractedVictoryEvent(m.language, m.local.Nickname, m.local.LootValue))
 	}
 }
 
@@ -541,10 +481,7 @@ func (m *Match) updateOutcome() {
 }
 
 func (m *Match) addEvent(event string) {
-	m.events = append([]string{event}, m.events...)
-	if len(m.events) > 8 {
-		m.events = m.events[:8]
-	}
+	m.events = prependEvent(m.events, event)
 }
 
 func advanceWeaponTimers(combatant *Combatant, delta time.Duration) {

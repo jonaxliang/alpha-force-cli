@@ -11,6 +11,24 @@ type AimRay struct {
 	BlockedBy      ShotImpact
 }
 
+// VisibilityGrid stores flat row-major line-of-sight visibility without hash map allocations.
+// A zero-value VisibilityGrid treats every cell as visible.
+type VisibilityGrid struct {
+	Width  int
+	Height int
+	Cells  []bool
+}
+
+func (v VisibilityGrid) IsVisible(pos Position) bool {
+	if len(v.Cells) == 0 {
+		return true
+	}
+	if pos.X < 0 || pos.Y < 0 || pos.X >= v.Width || pos.Y >= v.Height {
+		return false
+	}
+	return v.Cells[pos.Y*v.Width+pos.X]
+}
+
 // LocalAimRay computes the live laser sightline for the local player.
 func (m *Match) LocalAimRay() AimRay {
 	if m == nil || !m.local.Alive {
@@ -26,9 +44,9 @@ func (m *Match) LocalAimRay() AimRay {
 }
 
 // LocalVisibility computes the line-of-sight illuminated cells around the local player.
-func (m *Match) LocalVisibility(maxRadius int) map[Position]bool {
+func (m *Match) LocalVisibility(maxRadius int) VisibilityGrid {
 	if m == nil || !m.local.Alive {
-		return nil
+		return VisibilityGrid{}
 	}
 	return ComputeVisibility(m.arena, m.local.Position, m.smokes, maxRadius)
 }
@@ -63,13 +81,13 @@ func (s OnlineSnapshot) AimRayForPlayer(playerID string) AimRay {
 }
 
 // VisibilityForPlayer computes the line-of-sight illuminated cells for a player in an authoritative snapshot.
-func (s OnlineSnapshot) VisibilityForPlayer(playerID string, maxRadius int) map[Position]bool {
+func (s OnlineSnapshot) VisibilityForPlayer(playerID string, maxRadius int) VisibilityGrid {
 	for _, player := range s.Players {
 		if player.ID == playerID && player.Alive {
 			return ComputeVisibility(s.Map, player.Position, s.SmokeClouds, maxRadius)
 		}
 	}
-	return nil
+	return VisibilityGrid{}
 }
 
 // ComputeAimRay traces a sightline using the exact same wall/cover/smoke/target rules as gunfire.
@@ -118,15 +136,21 @@ func ComputeAimRay(arena Map, origin Position, direction Direction, smokes []Smo
 }
 
 // ComputeVisibility returns cells with unobstructed tactical line of sight from origin within maxRadius.
-func ComputeVisibility(arena Map, origin Position, smokes []SmokeCloud, maxRadius int) map[Position]bool {
+func ComputeVisibility(arena Map, origin Position, smokes []SmokeCloud, maxRadius int) VisibilityGrid {
 	if arena.Width <= 0 || arena.Height <= 0 {
-		return nil
+		return VisibilityGrid{}
 	}
 	if maxRadius <= 0 {
 		maxRadius = DefaultVisionRadius
 	}
-	visible := make(map[Position]bool, (2*maxRadius+1)*(2*maxRadius+1))
-	visible[origin] = true
+	grid := VisibilityGrid{
+		Width:  arena.Width,
+		Height: arena.Height,
+		Cells:  make([]bool, arena.Width*arena.Height),
+	}
+	if origin.X >= 0 && origin.Y >= 0 && origin.X < arena.Width && origin.Y < arena.Height {
+		grid.Cells[origin.Y*arena.Width+origin.X] = true
+	}
 
 	minX := origin.X - maxRadius
 	if minX < 0 {
@@ -147,20 +171,21 @@ func ComputeVisibility(arena Map, origin Position, smokes []SmokeCloud, maxRadiu
 
 	radiusSq := maxRadius * maxRadius
 	for y := minY; y <= maxY; y++ {
+		rowOffset := y * arena.Width
+		dy := y - origin.Y
+		dyTerm := dy * dy * 2
 		for x := minX; x <= maxX; x++ {
 			dx := x - origin.X
-			dy := y - origin.Y
 			// Slightly elliptical aspect adjustment for rectangular terminal map proportions.
-			if dx*dx+dy*dy*2 > radiusSq*2 {
+			if dx*dx+dyTerm > radiusSq*2 {
 				continue
 			}
-			target := Position{X: x, Y: y}
-			if hasLineOfSight(arena, origin, target, smokes) {
-				visible[target] = true
+			if hasLineOfSight(arena, origin, Position{X: x, Y: y}, smokes) {
+				grid.Cells[rowOffset+x] = true
 			}
 		}
 	}
-	return visible
+	return grid
 }
 
 func hasLineOfSight(arena Map, from, to Position, smokes []SmokeCloud) bool {

@@ -59,9 +59,7 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	key := msg.String()
 	if arrowDir, ok := cardinalArrowDirection(key); ok {
-		dir, stamp := resolveArrowAimDirection(arrowDir, m.lastAimArrow, m.lastAimArrowAt, time.Now())
-		m.lastAimArrow = arrowDir
-		m.lastAimArrowAt = stamp
+		dir := m.snapAimArrow(arrowDir)
 		m.match.SetLocalAim(dir)
 		m.status = fmt.Sprintf(m.tr("瞄准方向已切换为 %s。", "Aim snapped to %s."), dir.String())
 		return m, nil
@@ -87,12 +85,7 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "z", "Z":
 		m.dashLocal(m.match.LocalPlayer().Aim)
 	case "c", "C", "tab":
-		m.aimLock = !m.aimLock
-		if m.aimLock {
-			m.status = m.tr("瞄准锁定已开启：移动时保持当前瞄准方向（战术平移）。", "Aim lock ON: strafing preserves your current aim direction.")
-		} else {
-			m.status = m.tr("瞄准锁定已关闭：移动时自动面向前进方向。", "Aim lock OFF: movement turns your aim toward travel direction.")
-		}
+		m.toggleAimLock()
 	case "x", "X":
 		if m.match.TriggerLocalRecon() {
 			m.status = m.tr("侦察脉冲已释放：周边敌方目标已高亮标记。", "Recon Pulse deployed: nearby hostiles tagged on radar.")
@@ -135,11 +128,8 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 
 	mouse := tea.MouseEvent(msg)
-	arena := m.match.Map()
-	originX := mapOriginX + m.matchViewLeftPadding()
-	mapY := mouse.Y - m.soloMapOriginY() - tacticalMapGridOffsetY
-	mapX := (mouse.X - originX - tacticalMapGridOffsetX) / m.matchMapCellWidth()
-	if mapX < 0 || mapY < 0 || mapX >= arena.Width || mapY >= arena.Height {
+	mapX, mapY, ok := m.mouseToMapCell(mouse, m.match.Map())
+	if !ok {
 		return m, nil
 	}
 
@@ -214,22 +204,7 @@ func (m Model) soloView() string {
 	b.WriteString("  ")
 	b.WriteString(hudMutedStyle.Render(m.tr("Solo Mode · 烽火地带（零号大坝）", "Solo Mode · Hazard Ops (Zero Dam)")))
 	b.WriteByte('\n')
-	lineCount := len(mapLines)
-	if len(panelLines) > lineCount {
-		lineCount = len(panelLines)
-	}
-	for i := 0; i < lineCount; i++ {
-		if i < len(mapLines) {
-			b.WriteString(mapLines[i])
-		} else {
-			b.WriteString(tacticalMapBlankForCellWidth(m.match.Map().Width, m.matchMapCellWidth()))
-		}
-		b.WriteString(hudMutedStyle.Render("  │  "))
-		if i < len(panelLines) {
-			b.WriteString(panelLines[i])
-		}
-		b.WriteByte('\n')
-	}
+	writeMatchColumns(&b, mapLines, panelLines, m.match.Map().Width, m.matchMapCellWidth())
 	return strings.TrimRight(b.String(), "\n")
 }
 
@@ -291,17 +266,6 @@ func (m Model) renderMap() []string {
 	}
 	state.Overlay = openingCountdownMapTextForLanguage(m.match.OpeningCountdownRemaining(), m.english())
 	return renderTacticalMapState(state)
-}
-
-func (m Model) localizedMapLines(lines []string, arena game.Map) []string {
-	return localizedTacticalMapLines(lines, arena, m.english())
-}
-
-func localizedTacticalMapLines(lines []string, arena game.Map, english bool) []string {
-	if len(lines) > 0 {
-		lines[0] = tacticalMapTitleForLanguage(arena.Width, arena.Height, english)
-	}
-	return lines
 }
 
 func hasEliminationTracer(tracers []game.Tracer) bool {
@@ -377,7 +341,7 @@ func (m Model) renderStatusPanel() []string {
 		tileLegend = m.tr("█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰", "█wall ▰cover ×trail !!hit K!kill ##block ×down")
 	}
 	lines = append(lines,
-		fmt.Sprintf(m.tr("%s  瞄准: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), reloadLineForLanguage(local, m.english()), local.Aim.String(), local.Eliminations),
+		fmt.Sprintf(m.tr("%s  瞄准: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), weaponReloadLine(local.Reloading, local.ReloadRemaining, local.CooldownRemaining, m.english()), local.Aim.String(), local.Eliminations),
 	)
 	if active {
 		lines = append(lines, m.tr("道具栏: ", "Inventory: ")+inventorySummaryForLanguage(local.Inventory, m.english()))
@@ -613,29 +577,6 @@ func settlementComputerLineForLanguage(computers []game.CombatantSettlement, eng
 	return fmt.Sprintf("AI 结算: %d/%d 存活  %s", alive, len(computers), sample)
 }
 
-func reloadLine(local game.Combatant) string {
-	return reloadLineForLanguage(local, false)
-}
-
-func reloadLineForLanguage(local game.Combatant, english bool) string {
-	if local.Reloading {
-		if english {
-			return fmt.Sprintf("Reloading: %.1fs", local.ReloadRemaining.Seconds())
-		}
-		return fmt.Sprintf("装弹中: %.1fs", local.ReloadRemaining.Seconds())
-	}
-	if local.CooldownRemaining > 0 {
-		if english {
-			return fmt.Sprintf("Reload: ready, cooldown %.1fs", local.CooldownRemaining.Seconds())
-		}
-		return fmt.Sprintf("装弹: 就绪，冷却 %.1fs", local.CooldownRemaining.Seconds())
-	}
-	if english {
-		return "Reload: ready"
-	}
-	return "装弹: 就绪"
-}
-
 func fireStatus(result game.ShotResult) string {
 	return fireStatusForLanguage(result, false)
 }
@@ -754,19 +695,6 @@ func inventorySummaryForLanguage(inventory []game.InventoryItem, english bool) s
 		parts = append(parts, fmt.Sprintf("%d:%s", i+1, localizedItemName(inventory[i].Kind, english)))
 	}
 	return strings.Join(parts, " ")
-}
-
-func itemLegendForLanguage(english bool, cellWidth int) string {
-	if cellWidth == compactTacticalCellWidth {
-		if english {
-			return "Items: + Med | ~ Smoke | A Armor | * Frag | $ Gold | ◈ Intel"
-		}
-		return "道具: +医疗 ~烟雾 A护甲 *手雷 $金砖 ◈情报"
-	}
-	if english {
-		return "Items: +M Medkit | ~S Smoke | [A Armor | *F Frag | $G Gold | ◈I Intel | ◆D Tag"
-	}
-	return "道具: +M 医疗包 | ~S 烟雾弹 | [A 护甲 | *F 手雷 | $G 金砖 | ◈I 情报 | ◆D 铭牌"
 }
 
 func compactItemLegendSuffixForLanguage(english bool, cellWidth int) string {

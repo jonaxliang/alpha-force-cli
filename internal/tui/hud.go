@@ -297,3 +297,43 @@ func cardinalArrowDirection(key string) (game.Direction, bool) {
 		return game.DirectionNorth, false
 	}
 }
+
+func weaponReloadLine(reloading bool, reloadRemaining, cooldownRemaining time.Duration, english bool) string {
+	if reloading {
+		if english {
+			return fmt.Sprintf("Reloading: %.1fs", reloadRemaining.Seconds())
+		}
+		return fmt.Sprintf("装弹中: %.1fs", reloadRemaining.Seconds())
+	}
+	if cooldownRemaining > 0 {
+		if english {
+			return fmt.Sprintf("Reload: ready, cooldown %.1fs", cooldownRemaining.Seconds())
+		}
+		return fmt.Sprintf("装弹: 就绪，冷却 %.1fs", cooldownRemaining.Seconds())
+	}
+	if english {
+		return "Reload: ready"
+	}
+	return "装弹: 就绪"
+}
+
+func writeMatchColumns(b *strings.Builder, mapLines, panelLines []string, arenaWidth, cellWidth int) {
+	lineCount := len(mapLines)
+	if len(panelLines) > lineCount {
+		lineCount = len(panelLines)
+	}
+	blank := tacticalMapBlankForCellWidth(arenaWidth, cellWidth)
+	divider := hudMutedStyle.Render("  │  ")
+	for i := 0; i < lineCount; i++ {
+		if i < len(mapLines) {
+			b.WriteString(mapLines[i])
+		} else {
+			b.WriteString(blank)
+		}
+		b.WriteString(divider)
+		if i < len(panelLines) {
+			b.WriteString(panelLines[i])
+		}
+		b.WriteByte('\n')
+	}
+}

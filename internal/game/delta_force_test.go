@@ -238,13 +238,13 @@ func TestComputeAimRayAndVisibilityRespectWallsCoverAndSmoke(t *testing.T) {
 	}
 
 	vis := match.LocalVisibility(game.DefaultVisionRadius)
-	if !vis[game.Position{X: 3, Y: 2}] {
+	if !vis.IsVisible(game.Position{X: 3, Y: 2}) {
 		t.Fatal("open cell (3,2) should be visible")
 	}
 	// Move player to (1,1) directly west of wall (4,1): (7,1) must be occluded.
 	match.MoveLocal(game.DirectionNorth)
 	vis = match.LocalVisibility(game.DefaultVisionRadius)
-	if vis[game.Position{X: 7, Y: 1}] {
+	if vis.IsVisible(game.Position{X: 7, Y: 1}) {
 		t.Fatal("cell (7,1) directly behind wall (4,1) should be occluded")
 	}
 }

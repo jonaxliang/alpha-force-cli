@@ -344,59 +344,21 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		if input.Aim != nil && !input.KeepAim {
 			player.Aim = *input.Aim
 		}
+		occupied := func(pos Position) bool {
+			return m.isOccupiedByOther(pos, player.ID)
+		}
+		pickup := func() {
+			_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
+		}
 		if input.Move != nil {
-			if input.Dash && player.Stamina >= DashStaminaCost {
-				trail := make([]Position, 0, 2)
-				steps := 0
-				for s := 0; s < 2; s++ {
-					next, ok := m.resolveOnlineMoveTarget(player.Position, *input.Move, player.ID)
-					if !ok {
-						break
-					}
-					trail = append(trail, player.Position)
-					player.Position = next
-					steps++
-					_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
-				}
-				if steps > 0 {
-					player.Stamina -= DashStaminaCost
-					if player.Stamina < 0 {
-						player.Stamina = 0
-					}
-					m.dashTrails = append(m.dashTrails, DashTrail{
-						Cells:     trail,
-						Direction: *input.Move,
-						Remaining: DashTrailLifetime,
-					})
-				}
-			} else if next, ok := m.resolveOnlineMoveTarget(player.Position, *input.Move, player.ID); ok {
+			if input.Dash {
+				performDash(m.arena, player, *input.Move, input.KeepAim, true, occupied, pickup, &m.dashTrails)
+			} else if next, ok := resolveMoveTargetWith(m.arena, player.Position, *input.Move, occupied); ok {
 				player.Position = next
-				_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
+				pickup()
 			}
-		} else if input.Dash && player.Stamina >= DashStaminaCost {
-			trail := make([]Position, 0, 2)
-			steps := 0
-			for s := 0; s < 2; s++ {
-				next, ok := m.resolveOnlineMoveTarget(player.Position, player.Aim, player.ID)
-				if !ok {
-					break
-				}
-				trail = append(trail, player.Position)
-				player.Position = next
-				steps++
-				_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
-			}
-			if steps > 0 {
-				player.Stamina -= DashStaminaCost
-				if player.Stamina < 0 {
-					player.Stamina = 0
-				}
-				m.dashTrails = append(m.dashTrails, DashTrail{
-					Cells:     trail,
-					Direction: player.Aim,
-					Remaining: DashTrailLifetime,
-				})
-			}
+		} else if input.Dash {
+			performDash(m.arena, player, player.Aim, true, false, occupied, pickup, &m.dashTrails)
 		}
 		if input.Recon && player.ReconCooldown <= 0 {
 			m.triggerOnlineRecon(player)
@@ -625,54 +587,8 @@ func (m *OnlineMatch) allOnlineCombatants() []*Combatant {
 	return all
 }
 
-func (m *OnlineMatch) resolveOnlineMoveTarget(origin Position, direction Direction, playerID string) (Position, bool) {
-	delta := direction.Delta()
-	next := origin.Add(delta)
-	if m.arena.IsPassable(next) && !m.isOccupiedByOther(next, playerID) {
-		return next, true
-	}
-	if delta.X != 0 && delta.Y != 0 {
-		slideX := Position{X: origin.X + delta.X, Y: origin.Y}
-		if m.arena.IsPassable(slideX) && !m.isOccupiedByOther(slideX, playerID) {
-			return slideX, true
-		}
-		slideY := Position{X: origin.X, Y: origin.Y + delta.Y}
-		if m.arena.IsPassable(slideY) && !m.isOccupiedByOther(slideY, playerID) {
-			return slideY, true
-		}
-	}
-	return origin, false
-}
-
 func (m *OnlineMatch) triggerOnlineRecon(player *Combatant) {
-	player.ReconCooldown = ReconCooldownDuration
-	m.reconPulses = append(m.reconPulses, ReconPulse{
-		Origin:    player.Position,
-		Radius:    1,
-		MaxRadius: ReconPulseMaxRadius,
-		Duration:  ReconPulseLifetime,
-		Remaining: ReconPulseLifetime,
-	})
-	tagged := 0
-	for i := range m.players {
-		if m.players[i].ID == player.ID || !m.players[i].Alive {
-			continue
-		}
-		if chebyshevDistance(player.Position, m.players[i].Position) <= ReconPulseMaxRadius {
-			m.players[i].ReconTaggedRemaining = ReconTagDuration
-			tagged++
-		}
-	}
-	for i := range m.computers {
-		if !m.computers[i].Alive {
-			continue
-		}
-		if chebyshevDistance(player.Position, m.computers[i].Position) <= ReconPulseMaxRadius {
-			m.computers[i].ReconTaggedRemaining = ReconTagDuration
-			tagged++
-		}
-	}
-	m.addEvent(reconPulseEvent(m.language, player.Nickname, tagged))
+	triggerReconPulse(player, m.allOnlineCombatants(), &m.reconPulses, m.language, m.addEvent)
 }
 
 func (m *OnlineMatch) advanceOnlineExtraction(delta time.Duration) {
@@ -681,65 +597,18 @@ func (m *OnlineMatch) advanceOnlineExtraction(delta time.Duration) {
 	}
 	for i := range m.players {
 		player := &m.players[i]
-		if !player.Alive {
-			continue
-		}
-		if !m.arena.IsExtraction(player.Position) {
-			if player.ExtractionProgress > 0 {
-				player.ExtractionProgress = 0
-				m.addEvent(extractionCancelledEvent(m.language, player.Nickname))
-			}
-			continue
-		}
-		if player.ExtractionProgress == 0 {
-			m.addEvent(extractionStartedEvent(m.language, player.Nickname))
-		}
-		player.ExtractionProgress += delta
-		if player.ExtractionProgress >= ExtractionDuration {
-			player.ExtractionProgress = ExtractionDuration
-			player.Extracted = true
+		if advanceCombatantExtraction(m.arena, player, delta, m.language, m.addEvent) {
 			m.extracted = true
 			m.outcome = OutcomeVictory
 			m.winnerID = player.ID
 			m.winnerName = player.Nickname
-			m.addEvent(extractedVictoryEvent(m.language, player.Nickname, player.LootValue))
 			return
 		}
 	}
 }
 
 func (m *OnlineMatch) traceOnlineShot(shooterID string, start Position, direction Direction) shotTrace {
-	delta := direction.Delta()
-	position := start
-	trace := shotTrace{Impact: ShotImpactNone}
-
-	for {
-		position = position.Add(delta)
-		trace.Cells = append(trace.Cells, position)
-
-		switch m.arena.TileAt(position) {
-		case TileWall:
-			trace.Impact = ShotImpactWall
-			trace.Position = position
-			return trace
-		case TileHalfCover:
-			trace.Impact = ShotImpactHalfCover
-			trace.Position = position
-			return trace
-		}
-		if smokeBlocksPosition(m.smokes, position) {
-			trace.Impact = ShotImpactSmoke
-			trace.Position = position
-			return trace
-		}
-
-		if target := m.aliveOnlineCombatantAt(position, shooterID); target != nil {
-			trace.Impact = ShotImpactCombatant
-			trace.Position = position
-			trace.TargetID = target.ID
-			return trace
-		}
-	}
+	return traceShotRay(m.arena, m.smokes, shooterID, start, direction, m.aliveOnlineCombatantAt)
 }
 
 func (m *OnlineMatch) aliveOnlineCombatantAt(position Position, excludeID string) *Combatant {
@@ -862,27 +731,11 @@ func (m *OnlineMatch) onlineAIWorldFor(computer *Combatant) ai.World {
 }
 
 func (m *OnlineMatch) addOnlineTracer(trace shotTrace) {
-	if len(trace.Cells) == 0 {
-		return
-	}
-	m.tracers = append(m.tracers, Tracer{
-		Cells:          append([]Position(nil), trace.Cells...),
-		Impact:         trace.Impact,
-		ImpactPosition: trace.Position,
-		Eliminated:     trace.Eliminated,
-		Remaining:      TracerLifetime,
-	})
+	appendTracer(&m.tracers, trace)
 }
 
 func (m *OnlineMatch) advanceOnlineTracers(delta time.Duration) {
-	active := m.tracers[:0]
-	for _, tracer := range m.tracers {
-		tracer.Remaining -= delta
-		if tracer.Remaining > 0 {
-			active = append(active, tracer)
-		}
-	}
-	m.tracers = active
+	m.tracers = advanceTracersSlice(m.tracers, delta)
 }
 
 func (m *OnlineMatch) updateOnlineOutcome() {
@@ -954,10 +807,33 @@ func (m *OnlineMatch) aliveComputerCount() int {
 }
 
 func (m *OnlineMatch) addEvent(event string) {
-	m.events = append([]string{event}, m.events...)
-	if len(m.events) > 8 {
-		m.events = m.events[:8]
+	m.events = prependEvent(m.events, event)
+}
+
+// Clone returns a deep copy of the snapshot so callers can safely broadcast or retain it.
+func (s OnlineSnapshot) Clone() OnlineSnapshot {
+	cloned := s
+	cloned.Map = cloneMap(s.Map)
+	cloned.Players = append([]OnlinePlayerSnapshot(nil), s.Players...)
+	for i := range cloned.Players {
+		cloned.Players[i].Inventory = append([]InventoryItem(nil), s.Players[i].Inventory...)
 	}
+	cloned.Computers = append([]OnlineComputerSnapshot(nil), s.Computers...)
+	cloned.Tracers = cloneTracers(s.Tracers)
+	cloned.DashTrails = cloneDashTrails(s.DashTrails)
+	cloned.ReconPulses = append([]ReconPulse(nil), s.ReconPulses...)
+	cloned.Blasts = append([]BlastEffect(nil), s.Blasts...)
+	cloned.Events = append([]string(nil), s.Events...)
+	cloned.GroundItems = append([]GroundItem(nil), s.GroundItems...)
+	cloned.SmokeClouds = append([]SmokeCloud(nil), s.SmokeClouds...)
+	if s.Settlement != nil {
+		settlement := *s.Settlement
+		settlement.Players = append([]CombatantSettlement(nil), s.Settlement.Players...)
+		settlement.Computers = append([]CombatantSettlement(nil), s.Settlement.Computers...)
+		settlement.Events = append([]string(nil), s.Settlement.Events...)
+		cloned.Settlement = &settlement
+	}
+	return cloned
 }
 
 func cloneMap(arena Map) Map {

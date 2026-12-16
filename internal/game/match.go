@@ -70,7 +70,10 @@ const (
 	DirectionNorthWest
 )
 
+const ZeroDamMapName = "zero-dam"
+
 type Map struct {
+	Name           string `json:"name,omitempty"`
 	Width          int
 	Height         int
 	Tiles          []Tile
@@ -264,6 +267,7 @@ func PresetMap() Map {
 		{X: 36, Y: 3},
 		{X: 28, Y: 16},
 	})
+	arena.Name = ZeroDamMapName
 	arena.PlayerSpawns = []Position{
 		{X: 3, Y: 3},
 		{X: 5, Y: 3},
@@ -301,91 +305,31 @@ func (m *Match) DashLocal(direction Direction, keepAim bool) (int, bool) {
 	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return 0, false
 	}
-	if !keepAim {
-		m.local.Aim = direction
-	}
-	if m.local.Stamina < DashStaminaCost {
-		if m.MoveLocalWithAimLock(direction, keepAim) {
-			return 1, false
-		}
-		return 0, false
-	}
-
-	trail := make([]Position, 0, 2)
-	steps := 0
-	for i := 0; i < 2; i++ {
-		next, ok := m.resolveMoveTarget(m.local.Position, direction)
-		if !ok {
-			break
-		}
-		trail = append(trail, m.local.Position)
-		m.local.Position = next
-		steps++
-		_ = m.PickupLocalItem()
-	}
-	if steps == 0 {
-		return 0, false
-	}
-	m.local.Stamina -= DashStaminaCost
-	if m.local.Stamina < 0 {
-		m.local.Stamina = 0
-	}
-	m.dashTrails = append(m.dashTrails, DashTrail{
-		Cells:     trail,
-		Direction: direction,
-		Remaining: DashTrailLifetime,
-	})
-	return steps, true
+	return performDash(
+		m.arena,
+		&m.local,
+		direction,
+		keepAim,
+		true,
+		m.isOccupied,
+		func() { _ = m.PickupLocalItem() },
+		&m.dashTrails,
+	)
 }
 
 func (m *Match) TriggerLocalRecon() bool {
 	if m == nil || m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return false
 	}
-	if m.local.ReconCooldown > 0 {
-		return false
-	}
-	m.local.ReconCooldown = ReconCooldownDuration
-	m.reconPulses = append(m.reconPulses, ReconPulse{
-		Origin:    m.local.Position,
-		Radius:    1,
-		MaxRadius: ReconPulseMaxRadius,
-		Duration:  ReconPulseLifetime,
-		Remaining: ReconPulseLifetime,
-	})
-	tagged := 0
+	hostiles := make([]*Combatant, len(m.opponents))
 	for i := range m.opponents {
-		if !m.opponents[i].Alive {
-			continue
-		}
-		if chebyshevDistance(m.local.Position, m.opponents[i].Position) <= ReconPulseMaxRadius {
-			m.opponents[i].ReconTaggedRemaining = ReconTagDuration
-			tagged++
-		}
+		hostiles[i] = &m.opponents[i]
 	}
-	m.addEvent(reconPulseEvent(m.language, m.local.Nickname, tagged))
-	return true
+	return triggerReconPulse(&m.local, hostiles, &m.reconPulses, m.language, m.addEvent)
 }
 
 func (m *Match) resolveMoveTarget(origin Position, direction Direction) (Position, bool) {
-	delta := direction.Delta()
-	next := origin.Add(delta)
-	if m.arena.IsPassable(next) && !m.isOccupied(next) {
-		return next, true
-	}
-	// Wall-slide assist for diagonal movement: if the diagonal cell is blocked,
-	// try sliding smoothly along one of its cardinal components.
-	if delta.X != 0 && delta.Y != 0 {
-		slideX := Position{X: origin.X + delta.X, Y: origin.Y}
-		if m.arena.IsPassable(slideX) && !m.isOccupied(slideX) {
-			return slideX, true
-		}
-		slideY := Position{X: origin.X, Y: origin.Y + delta.Y}
-		if m.arena.IsPassable(slideY) && !m.isOccupied(slideY) {
-			return slideY, true
-		}
-	}
-	return origin, false
+	return resolveMoveTargetWith(m.arena, origin, direction, m.isOccupied)
 }
 
 func (m *Match) RotateLocalAim(steps int) {
@@ -505,6 +449,13 @@ func (m Map) HasExtractionZone() bool {
 		}
 	}
 	return false
+}
+
+func (m Map) IsZeroDam() bool {
+	if m.Name == ZeroDamMapName {
+		return true
+	}
+	return m.Name == "" && m.Width == 40 && m.Height == 18 && m.HasExtractionZone()
 }
 
 func (p Position) Add(delta Position) Position {

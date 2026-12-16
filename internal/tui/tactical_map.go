@@ -47,7 +47,7 @@ type tacticalMapState struct {
 	Items            []game.GroundItem
 	Smokes           []game.SmokeCloud
 	AimRay           game.AimRay
-	Visibility       map[game.Position]bool
+	Visibility       game.VisibilityGrid
 	Extracting       bool
 	OpeningCountdown bool
 	Overlay          string
@@ -286,42 +286,11 @@ var (
 )
 
 func renderTacticalMap(arena game.Map, tracers []game.Tracer, units []tacticalUnit) []string {
-	return renderTacticalMapWithOverlay(arena, tracers, units, "")
-}
-
-func renderTacticalMapWithOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
-	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalOverlayStyle, tacticalCellWidth, false, nil, nil)
-}
-
-func renderTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
-	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, tacticalCellWidth, false, nil, nil)
-}
-
-func renderCompactTacticalMapWithOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
-	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalOverlayStyle, compactTacticalCellWidth, true, nil, nil)
-}
-
-func renderCompactTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
-	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, compactTacticalCellWidth, true, nil, nil)
-}
-
-func renderExpandedTacticalMapWithOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
-	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalOverlayStyle, expandedTacticalCellWidth, false, nil, nil)
-}
-
-func renderExpandedTacticalMapWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string) []string {
-	return renderTacticalMapWithOverlayStyle(arena, tracers, units, overlay, tacticalAlertOverlayStyle, expandedTacticalCellWidth, false, nil, nil)
-}
-
-func renderTacticalMapWithTopAlert(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string, cellWidth int) []string {
 	return renderTacticalMapState(tacticalMapState{
-		Arena:      arena,
-		Tracers:    tracers,
-		Units:      units,
-		Overlay:    overlay,
-		OverlayTop: true,
-		AlertStyle: true,
-		CellWidth:  cellWidth,
+		Arena:     arena,
+		Tracers:   tracers,
+		Units:     units,
+		CellWidth: tacticalCellWidth,
 	})
 }
 
@@ -334,47 +303,6 @@ func renderTacticalMapStateWithOverlay(arena game.Map, tracers []game.Tracer, un
 		Smokes:    smokes,
 		Overlay:   overlay,
 		CellWidth: cellWidth,
-	})
-}
-
-func renderTacticalMapStateWithAlertOverlay(arena game.Map, tracers []game.Tracer, units []tacticalUnit, items []game.GroundItem, smokes []game.SmokeCloud, overlay string, cellWidth int) []string {
-	return renderTacticalMapState(tacticalMapState{
-		Arena:      arena,
-		Tracers:    tracers,
-		Units:      units,
-		Items:      items,
-		Smokes:     smokes,
-		Overlay:    overlay,
-		AlertStyle: true,
-		CellWidth:  cellWidth,
-	})
-}
-
-func renderTacticalMapStateWithTopAlert(arena game.Map, tracers []game.Tracer, units []tacticalUnit, items []game.GroundItem, smokes []game.SmokeCloud, overlay string, cellWidth int) []string {
-	return renderTacticalMapState(tacticalMapState{
-		Arena:      arena,
-		Tracers:    tracers,
-		Units:      units,
-		Items:      items,
-		Smokes:     smokes,
-		Overlay:    overlay,
-		OverlayTop: true,
-		AlertStyle: true,
-		CellWidth:  cellWidth,
-	})
-}
-
-func renderTacticalMapWithOverlayStyle(arena game.Map, tracers []game.Tracer, units []tacticalUnit, overlay string, overlayStyle lipgloss.Style, cellWidth int, compact bool, items []game.GroundItem, smokes []game.SmokeCloud) []string {
-	_ = compact
-	return renderTacticalMapState(tacticalMapState{
-		Arena:      arena,
-		Tracers:    tracers,
-		Units:      units,
-		Items:      items,
-		Smokes:     smokes,
-		Overlay:    overlay,
-		AlertStyle: overlayStyle.GetBackground() == tacticalAlertOverlayStyle.GetBackground(),
-		CellWidth:  cellWidth,
 	})
 }
 
@@ -397,7 +325,7 @@ func renderTacticalMapState(state tacticalMapState) []string {
 		for x := 0; x < arena.Width; x++ {
 			position := game.Position{X: x, Y: y}
 			tile := arena.TileAt(position)
-			lit := state.Visibility == nil || state.Visibility[position]
+			lit := state.Visibility.IsVisible(position)
 			cells[y][x] = tacticalCell{
 				text:  tacticalTileTextAt(arena, tile, position, cellWidth),
 				style: tacticalTileStyle(arena, tile, position, lit, state.Extracting),
@@ -583,7 +511,7 @@ func renderTacticalMapState(state tacticalMapState) []string {
 		}
 		lines = append(lines, b.String())
 	}
-	if arena.Width >= 30 && arena.HasExtractionZone() {
+	if arena.IsZeroDam() {
 		lines = append(lines, tacticalSectorFooter(arena.Width, cellWidth, state.English))
 	}
 	return lines
@@ -639,10 +567,6 @@ func centerTacticalOverlay(text string, width int) string {
 	left := (width - textWidth) / 2
 	right := width - textWidth - left
 	return strings.Repeat(" ", left) + text + strings.Repeat(" ", right)
-}
-
-func tacticalMapTitle(width, height int) string {
-	return tacticalMapTitleForLanguage(width, height, false)
 }
 
 func tacticalMapTitleForLanguage(width, height int, english bool) string {
@@ -798,7 +722,7 @@ func tacticalTileStyle(arena game.Map, tile game.Tile, position game.Position, l
 }
 
 func zeroDamDistrictFloorStyle(arena game.Map, pos game.Position, lit bool) (lipgloss.Style, bool) {
-	if arena.Width < 30 || !arena.HasExtractionZone() {
+	if !arena.IsZeroDam() {
 		return lipgloss.Style{}, false
 	}
 	switch {
@@ -1035,29 +959,6 @@ func filledDirectionGlyph(aim game.Direction) string {
 		return "◤"
 	default:
 		return "●"
-	}
-}
-
-func outlineDirectionGlyph(aim game.Direction) string {
-	switch aim {
-	case game.DirectionNorth:
-		return "▵"
-	case game.DirectionNorthEast:
-		return "◹"
-	case game.DirectionEast:
-		return "▹"
-	case game.DirectionSouthEast:
-		return "◿"
-	case game.DirectionSouth:
-		return "▿"
-	case game.DirectionSouthWest:
-		return "◺"
-	case game.DirectionWest:
-		return "◃"
-	case game.DirectionNorthWest:
-		return "◸"
-	default:
-		return "◇"
 	}
 }
 

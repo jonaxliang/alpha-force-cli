@@ -513,12 +513,6 @@ func (m Model) panelView(body string) string {
 	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
 	b.WriteString(menuSubtitleStyle.Render(m.tr("战术终端 / LAN PvPvE", "Tactical terminal / LAN PvPvE")))
-	b.WriteString("\n")
-	b.WriteString(menuArtStyle.Render("▄▀█ █░░ █▀█ █░█ ▄▀█   █▀▀ █▀█ █▀█ █▀▀ █▀▀"))
-	b.WriteByte('\n')
-	b.WriteString(menuArtStyle.Render("█▀█ █▄▄ █▀▀ █▀█ █▀█   █▀░ █▄█ █▀▄ █▄▄ ██▄"))
-	b.WriteByte('\n')
-	b.WriteString(menuEmblemStyle.Render(m.tr("══════════ ╾━╤╦══▀  零号大坝 · 烽火地带 ══════════", "══════════ ╾━╤╦══▀  ZERO DAM · HAZARD OPS ══════════")))
 	b.WriteString("\n\n")
 	if len(m.warnings) > 0 {
 		for _, warning := range m.warnings {
@@ -581,28 +575,60 @@ func centerBlock(view string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
-func (m Model) matchViewLeftPadding() int {
-	if m.width <= 0 {
+func (m Model) matchViewLeftPadding(arenaWidth int) int {
+	if m.width <= 0 || arenaWidth <= 0 {
 		return 0
 	}
-	var view string
-	if m.screen == screenSolo {
-		view = m.soloView()
-	} else if m.screen == screenOnline {
-		view = m.onlineView()
-	} else {
+	mapWidth := tacticalMapGridOffsetX + arenaWidth*m.matchMapCellWidth()
+	var panelLines []string
+	switch m.screen {
+	case screenSolo:
+		panelLines = m.renderStatusPanel()
+	case screenOnline:
+		panelLines = m.renderOnlineStatusPanel()
+	default:
 		return 0
 	}
-	blockWidth := 0
-	for _, line := range strings.Split(view, "\n") {
-		if lineWidth := lipgloss.Width(line); lineWidth > blockWidth {
-			blockWidth = lineWidth
+	panelWidth := 0
+	for _, line := range panelLines {
+		if w := lipgloss.Width(line); w > panelWidth {
+			panelWidth = w
 		}
 	}
+	blockWidth := mapWidth + lipgloss.Width("  │  ") + panelWidth
 	if blockWidth >= m.width {
 		return 0
 	}
 	return (m.width - blockWidth) / 2
+}
+
+func (m Model) mouseToMapCell(mouse tea.MouseEvent, arena game.Map) (int, int, bool) {
+	if arena.Width <= 0 || arena.Height <= 0 {
+		return 0, 0, false
+	}
+	originX := mapOriginX + m.matchViewLeftPadding(arena.Width)
+	mapY := mouse.Y - m.soloMapOriginY() - tacticalMapGridOffsetY
+	mapX := (mouse.X - originX - tacticalMapGridOffsetX) / m.matchMapCellWidth()
+	if mapX < 0 || mapY < 0 || mapX >= arena.Width || mapY >= arena.Height {
+		return 0, 0, false
+	}
+	return mapX, mapY, true
+}
+
+func (m *Model) toggleAimLock() {
+	m.aimLock = !m.aimLock
+	if m.aimLock {
+		m.status = m.tr("瞄准锁定已开启：移动时保持当前瞄准方向（战术平移）。", "Aim lock ON: strafing preserves your current aim direction.")
+	} else {
+		m.status = m.tr("瞄准锁定已关闭：移动时自动面向前进方向。", "Aim lock OFF: movement turns your aim toward travel direction.")
+	}
+}
+
+func (m *Model) snapAimArrow(arrowDir game.Direction) game.Direction {
+	dir, stamp := resolveArrowAimDirection(arrowDir, m.lastAimArrow, m.lastAimArrowAt, time.Now())
+	m.lastAimArrow = arrowDir
+	m.lastAimArrowAt = stamp
+	return dir
 }
 
 func (m Model) useCompactMatchMap() bool {
@@ -938,13 +964,6 @@ func moveCursor(cursor, delta, total int) int {
 		cursor += total
 	}
 	return cursor
-}
-
-func onOffCN(value bool) string {
-	if value {
-		return "开启"
-	}
-	return "关闭"
 }
 
 func localDamageAlert(localName string, health int, events []string) string {

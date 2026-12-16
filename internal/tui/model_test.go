@@ -228,7 +228,7 @@ func TestNicknameEditorEchoesTypedValueBeforeSaving(t *testing.T) {
 	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Nova")})
 	model = updated.(Model)
 
-	view := model.View()
+	view := ansi.Strip(model.View())
 	if !strings.Contains(view, "当前输入：PlayerNova") {
 		t.Fatalf("nickname editor should echo typed value before saving:\n%s", view)
 	}
