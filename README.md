@@ -34,7 +34,11 @@ Main menu:
 
 ![Alpha Force CLI main menu](docs/assets/readme/main-menu.svg)
 
-Solo Mode match:
+Pixel mode with a follow camera and night lighting
+
+![Pixel mode on Zero Dam](docs/assets/readme/pixel.svg)
+
+Classic mode with a full map and event log
 
 ![Alpha Force CLI Solo Mode tactical map](docs/assets/readme/solo-mode.svg)
 
@@ -88,10 +92,19 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 
 If your repository is a normal Git checkout, you can omit `-buildvcs=false`.
 
+### Display modes
+
+Auto selects **Pixel** when the terminal reports true color. Otherwise it uses **Classic**. Choose a mode in Settings → Graphics or press `V` during a match. Pixel fills the available terminal area. Use the terminal’s own fullscreen control to hide the window frame. No image protocol or extra font is required, but your monospace font should include block and Braille glyphs.
+
+The camera follows your confirmed position. The radar moves away from your character near the top right, and disappears when the entire map fits. For a full event log or on a slow remote terminal, switch to Classic. Both modes use the same settlement screen.
+
 ### Controls
 
 | Action | Key |
 | --- | --- |
+| Switch Pixel / Classic (saved) | `V` or `F11` |
+| Pixel zoom in / out / automatic | `+` or `=` / `-` / `0` |
+| Pixel radar / rain (rain setting saved) | `G` / `P` |
 | Toggle 8-bit sound effects (saved locally) | `M` during a match |
 | Move / Strafe | `W` `A` `S` `D` |
 | Tactical Dash (2 tiles) | `Shift+W/A/S/D` or `Z` (along aim) |
@@ -105,7 +118,7 @@ If your repository is a normal Git checkout, you can omit `-buildvcs=false`.
 | Return to main menu / leave room | `Esc` |
 | Quit | `Ctrl+C` |
 
-Hold WASD in terminals that report key releases (such as Kitty). Other terminals use system key repeat, so the initial delay can vary. Combat effects animate at up to 30 FPS independently of the simulation. Online movement still follows Host snapshots.
+Hold WASD in terminals that report key releases (such as Kitty). Other terminals use system key repeat, so the initial delay can vary. Combat effects target 60 FPS in Pixel and 30 FPS in Classic, independently of the simulation. Actual frame rates depend on the terminal. Online movement still follows Host snapshots.
 
 Sound is on by default. Disable it before a match in Settings → 8-bit Sound. macOS and Windows use native audio. Linux needs `aplay` from `alsa-utils` on the machine running the game. Missing audio output does not block play.
 
@@ -175,7 +188,7 @@ go test ./...
 For changes involving core simulation, AI, LAN, or TUI behavior, also consider running:
 
 ```sh
-go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui
+go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui ./internal/render ./internal/sound
 go vet ./...
 ```
 
@@ -190,6 +203,7 @@ Project structure:
 | `internal/ai` | Computer Opponent Cover AI |
 | `internal/lan` | LAN host/client protocol, Lobby, and snapshot broadcast |
 | `internal/sound` | 8-bit PCM synthesis and playback |
+| `internal/render` | Pixel canvas, camera, environment, effects and radar |
 | `internal/tui` | Bubble Tea model, input, menus, HUD, and map rendering |
 | `docs/verification` | Automated acceptance and manual verification checklists |
 
@@ -230,7 +244,11 @@ Alpha Force CLI 是一款使用 Go 和 Bubble Tea 构建的终端战术射击游
 
 ![Alpha Force CLI 主菜单](docs/assets/readme/main-menu-zh.svg)
 
-Solo Mode 对局：
+Pixel 模式下的雨夜零号大坝
+
+![Pixel 模式与开场提示](docs/assets/readme/pixel-zh.svg)
+
+Classic 模式下的完整地图和事件日志
 
 ![Alpha Force CLI Solo Mode 战术地图](docs/assets/readme/solo-mode-zh.svg)
 
@@ -284,10 +302,19 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 
 如果你的仓库是正常 Git checkout，也可以去掉 `-buildvcs=false`。
 
+### 画面模式
+
+自动模式会在终端报告真彩色支持时启用 **Pixel**，其他情况使用 **Classic**。可在「本地设置 → 画面模式」选择，也可以在对局中按 `V` 切换。Pixel 会铺满当前终端可用区域。要隐藏窗口边框，请使用终端自己的全屏功能。无需图片协议，建议使用包含方块和盲文字符的等宽字体。
+
+镜头跟随已确认的角色位置。靠近右上角时雷达会移到左侧，能看到完整地图时雷达自动隐藏。需要查看完整日志、遇到字符错位或远程连接较慢时，可以切回 Classic。两种模式共用结算界面。
+
 ### 操作
 
 | 动作 | 按键 |
 | --- | --- |
+| 切换 Pixel / Classic（自动保存） | `V` 或 `F11` |
+| Pixel 放大 / 缩小 / 恢复自动缩放 | `+` 或 `=` / `-` / `0` |
+| Pixel 切换雷达 / 切换雨效（雨效自动保存） | `G` / `P` |
 | 切换 8-bit 音效（自动保存） | 对局中按 `M` |
 | 移动 / 战术平移 | `W` `A` `S` `D` |
 | 战术冲刺（突进 2 格） | `Shift+W/A/S/D` 或 `Z`（沿瞄准方向） |
@@ -301,7 +328,7 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 | 返回主菜单 / 离开房间 | `Esc` |
 | 退出 | `Ctrl+C` |
 
-在 Kitty 等支持松键事件的终端中，按住 WASD 可连续移动，松开即停。其他终端依赖系统按键重复，起步可能有短暂停顿。战斗特效按最高 30 FPS 独立刷新，联机位置仍以 Host 快照为准。
+在 Kitty 等支持松键事件的终端中，按住 WASD 可连续移动，松开即停。其他终端依赖系统按键重复，起步可能有短暂停顿。战斗特效独立刷新，Pixel 目标为 60 FPS，Classic 为 30 FPS，实际帧率取决于终端，联机位置仍以 Host 快照为准。
 
 音效默认开启，可在「本地设置 → 8-bit 音效」提前关闭。macOS 和 Windows 使用系统音频，Linux 需要在运行游戏的机器上安装 `alsa-utils` 提供的 `aplay`。没有可用音频输出时仍可正常游戏。
 
@@ -371,7 +398,7 @@ go test ./...
 涉及核心模拟、AI、LAN 或 TUI 行为时，建议追加：
 
 ```sh
-go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui
+go test -race ./internal/game ./internal/ai ./internal/lan ./internal/tui ./internal/render ./internal/sound
 go vet ./...
 ```
 
@@ -386,6 +413,7 @@ go vet ./...
 | `internal/ai` | Computer Opponent Cover AI |
 | `internal/lan` | LAN host/client 协议、Lobby 和 snapshot 广播 |
 | `internal/sound` | 8-bit PCM 合成与播放 |
+| `internal/render` | 像素画布、镜头、环境、特效与雷达 |
 | `internal/tui` | Bubble Tea 模型、输入、菜单、HUD 和地图渲染 |
 | `docs/verification` | 自动化验收和手动验收清单 |
 

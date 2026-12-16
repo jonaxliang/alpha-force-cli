@@ -2583,7 +2583,7 @@
 <text x="882" y="290" fill="#94A3B8" font-weight="700">╦</text>
 <text x="891" y="290" fill="#94A3B8" font-weight="700">═</text>
 <text x="900" y="290" fill="#94A3B8" font-weight="700">═</text>
-<text x="909" y="290" fill="#94A3B8" font-weight="700">▀</text>
+<rect x="909" y="288" width="9" height="9" fill="#94A3B8"/>
 <text x="927" y="290" fill="#FACC15" font-weight="700">▮</text>
 <text x="936" y="290" fill="#FACC15" font-weight="700">▮</text>
 <text x="945" y="290" fill="#FACC15" font-weight="700">▮</text>
@@ -3977,9 +3977,14 @@
 <text x="234" y="560" fill="#86EFAC" font-weight="400">5</text>
 <text x="252" y="560" fill="#86EFAC" font-weight="400">道</text>
 <text x="270" y="560" fill="#86EFAC" font-weight="400">具</text>
-<text x="306" y="560" fill="#86EFAC" font-weight="400">E</text>
-<text x="315" y="560" fill="#86EFAC" font-weight="400">s</text>
-<text x="324" y="560" fill="#86EFAC" font-weight="400">c</text>
-<text x="342" y="560" fill="#86EFAC" font-weight="400">返</text>
-<text x="360" y="560" fill="#86EFAC" font-weight="400">回</text>
+<text x="306" y="560" fill="#86EFAC" font-weight="400">V</text>
+<text x="324" y="560" fill="#86EFAC" font-weight="400">像</text>
+<text x="342" y="560" fill="#86EFAC" font-weight="400">素</text>
+<text x="360" y="560" fill="#86EFAC" font-weight="400">模</text>
+<text x="378" y="560" fill="#86EFAC" font-weight="400">式</text>
+<text x="414" y="560" fill="#86EFAC" font-weight="400">E</text>
+<text x="423" y="560" fill="#86EFAC" font-weight="400">s</text>
+<text x="432" y="560" fill="#86EFAC" font-weight="400">c</text>
+<text x="450" y="560" fill="#86EFAC" font-weight="400">返</text>
+<text x="468" y="560" fill="#86EFAC" font-weight="400">回</text>
 </svg>

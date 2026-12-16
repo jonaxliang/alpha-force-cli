@@ -200,19 +200,22 @@ func (m Model) onlineView() string {
 		return m.tr("Online Room Mode\n\n正在等待 Host snapshot...", "Online Room Mode\n\nWaiting for Host snapshot...")
 	}
 
-	mapLines := renderOnlineMapForCellWidthLanguage(*m.onlineSnapshot, m.onlineLocalID, m.matchMapCellWidth(), m.english(), m.fx)
+	state := onlineMapState(*m.onlineSnapshot, m.onlineLocalID, m.matchMapCellWidth(), m.english(), m.fx)
 	nickname := m.settings.Nickname
 	if local := m.localOnlinePlayer(); local != nil {
+		if m.pixelMode() && m.onlineSnapshot.Outcome == game.OutcomeActive {
+			return m.pixelView(state, onlineHUDPlayer(local), m.onlineSnapshot.OpeningCountdownRemaining, m.onlineSnapshot.Events)
+		}
 		nickname = local.Nickname
 	}
-	return m.dashboard(mapLines, m.renderOnlineStatusPanel(), m.onlineSnapshot.Map.Width, "Online Room Mode", nickname, m.onlineSnapshot.OpeningCountdownRemaining)
+	return m.dashboard(renderTacticalMapState(state), m.renderOnlineStatusPanel(), m.onlineSnapshot.Map.Width, "Online Room Mode", nickname, m.onlineSnapshot.OpeningCountdownRemaining)
 }
 
 func renderOnlineMap(snapshot game.OnlineSnapshot, localID string) []string {
-	return renderOnlineMapForCellWidthLanguage(snapshot, localID, tacticalCellWidth, false, animation{})
+	return renderTacticalMapState(onlineMapState(snapshot, localID, tacticalCellWidth, false, animation{}))
 }
 
-func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID string, cellWidth int, english bool, fx animation) []string {
+func onlineMapState(snapshot game.OnlineSnapshot, localID string, cellWidth int, english bool, fx animation) tacticalMapState {
 	arena := snapshot.Map
 	units := make([]tacticalUnit, 0, len(snapshot.Players)+len(snapshot.Computers))
 	localEliminated := false
@@ -276,17 +279,17 @@ func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID s
 	if localEliminated {
 		state.Overlay = localEliminatedMapTextForLanguage(english)
 		state.AlertStyle = true
-		return renderTacticalMapState(state)
+		return state
 	}
 	if hasEliminationTracer(snapshot.Tracers) {
 		if overlay := onlineLocalKillMapText(snapshot, localID); overlay != "" {
 			state.Overlay = overlay
 			state.OverlayTop = true
 			state.AlertStyle = true
-			return renderTacticalMapState(state)
+			return state
 		}
 	}
-	return renderTacticalMapState(state)
+	return state
 }
 
 func (m Model) renderOnlineStatusPanel() []string {
@@ -315,26 +318,7 @@ func (m Model) renderOnlineStatusPanel() []string {
 		lines = append(lines, hudWarnStyle.Render(m.tr("获胜者: ", "Winner: ")+snapshot.WinnerName))
 	}
 	if local != nil {
-		p := game.Combatant{
-			Nickname:           local.Nickname,
-			Position:           local.Position,
-			Aim:                local.Aim,
-			Health:             local.Health,
-			Armor:              local.Armor,
-			Stamina:            local.Stamina,
-			AmmoCurrent:        local.AmmoCurrent,
-			AmmoMax:            local.AmmoMax,
-			Reloading:          local.Reloading,
-			ReloadRemaining:    local.ReloadRemaining,
-			CooldownRemaining:  local.CooldownRemaining,
-			ReconCooldown:      local.ReconCooldown,
-			ExtractionProgress: local.ExtractionProgress,
-			Extracted:          local.Extracted,
-			LootCount:          local.LootCount,
-			LootValue:          local.LootValue,
-			Inventory:          local.Inventory,
-			Eliminations:       local.Eliminations,
-		}
+		p := onlineHUDPlayer(local)
 		lines = append(lines, m.playerHUD(p, snapshot.Map.HasExtractionZone())...)
 		if !local.Alive {
 			lines = append(lines, hudBadStyle.Render(m.tr("你已被淘汰，等待本局结束。按 Esc 离开房间，按 Ctrl+C 退出。", "You have been eliminated. Wait for the match to end. Press Esc to leave, Ctrl+C to quit.")))
@@ -496,4 +480,26 @@ func onlineComputerSummary(computers []game.OnlineComputerSnapshot) string {
 		return "all down"
 	}
 	return "none"
+}
+func onlineHUDPlayer(local *game.OnlinePlayerSnapshot) game.Combatant {
+	return game.Combatant{
+		Nickname:           local.Nickname,
+		Position:           local.Position,
+		Aim:                local.Aim,
+		Health:             local.Health,
+		Armor:              local.Armor,
+		Stamina:            local.Stamina,
+		AmmoCurrent:        local.AmmoCurrent,
+		AmmoMax:            local.AmmoMax,
+		Reloading:          local.Reloading,
+		ReloadRemaining:    local.ReloadRemaining,
+		CooldownRemaining:  local.CooldownRemaining,
+		ReconCooldown:      local.ReconCooldown,
+		ExtractionProgress: local.ExtractionProgress,
+		Extracted:          local.Extracted,
+		LootCount:          local.LootCount,
+		LootValue:          local.LootValue,
+		Inventory:          local.Inventory,
+		Eliminations:       local.Eliminations,
+	}
 }

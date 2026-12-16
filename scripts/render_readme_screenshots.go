@@ -67,6 +67,11 @@ func renderScreenshots(outDir string, language i18n.Language, mainMenuFile strin
 	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(tui.Model)
 	writeSVG(filepath.Join(outDir, soloModeFile), model.View().Content)
+	settings.Graphics = config.Pixel
+	pixel := tui.NewModel(settings, nil)
+	sized, _ := pixel.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
+	started, _ := sized.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
+	writeSVG(filepath.Join(outDir, strings.Replace(soloModeFile, "solo-mode", "pixel", 1)), started.View().Content)
 }
 
 func writeSVG(path string, terminalOutput string) {
@@ -103,7 +108,10 @@ func writeSVG(path string, terminalOutput string) {
 			if fg == "" {
 				fg = defaultFG
 			}
-			if c.text != " " {
+			if c.text == "▀" {
+				b.WriteString(fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="%d" fill="%s"/>`, paddingX+x*cellWidth, paddingY+y*lineHeight, cellWidth, lineHeight/2, fg))
+				b.WriteByte('\n')
+			} else if c.text != " " {
 				b.WriteString(fmt.Sprintf(`<text x="%d" y="%d" fill="%s" font-weight="%s">%s</text>`,
 					paddingX+x*cellWidth, paddingY+y*lineHeight+2, fg, weight, html.EscapeString(c.text)))
 				b.WriteByte('\n')

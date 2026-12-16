@@ -185,10 +185,16 @@ func (m Model) soloView() string {
 		return "Solo Mode\n\nStarting match..."
 	}
 
-	return m.dashboard(m.renderMap(), m.renderStatusPanel(), m.match.Map().Width, "Solo Mode", m.match.LocalPlayer().Nickname, m.match.OpeningCountdownRemaining())
+	state := m.soloMapState()
+	if m.pixelMode() && m.match.Outcome() == game.OutcomeActive {
+		return m.pixelView(state, m.match.LocalPlayer(), m.match.OpeningCountdownRemaining(), m.match.Events())
+	}
+	return m.dashboard(renderTacticalMapState(state), m.renderStatusPanel(), m.match.Map().Width, "Solo Mode", m.match.LocalPlayer().Nickname, m.match.OpeningCountdownRemaining())
 }
 
-func (m Model) renderMap() []string {
+func (m Model) renderMap() []string { return renderTacticalMapState(m.soloMapState()) }
+
+func (m Model) soloMapState() tacticalMapState {
 	arena := m.match.Map()
 	units := make([]tacticalUnit, 0, len(m.match.ComputerOpponents())+1)
 	for _, opponent := range m.match.ComputerOpponents() {
@@ -235,17 +241,17 @@ func (m Model) renderMap() []string {
 	if !local.Alive {
 		state.Overlay = localEliminatedMapTextForLanguage(m.english())
 		state.AlertStyle = true
-		return renderTacticalMapState(state)
+		return state
 	}
 	if hasEliminationTracer(m.match.Tracers()) {
 		if overlay := localKillMapText(m.match.Events(), local.Nickname, m.english()); overlay != "" {
 			state.Overlay = overlay
 			state.OverlayTop = true
 			state.AlertStyle = true
-			return renderTacticalMapState(state)
+			return state
 		}
 	}
-	return renderTacticalMapState(state)
+	return state
 }
 
 func hasEliminationTracer(tracers []game.Tracer) bool {

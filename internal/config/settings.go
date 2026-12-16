@@ -16,7 +16,18 @@ const (
 	DefaultPort      = 7777
 )
 
+type Graphics string
+
+const (
+	Auto    Graphics = ""
+	Pixel   Graphics = "pixel"
+	Classic Graphics = "classic"
+)
+
 type Settings struct {
+	Graphics    Graphics `json:"graphics,omitempty"`
+	DisableRain bool     `json:"disable_rain,omitempty"`
+
 	Muted         bool          `json:"muted,omitempty"`
 	Nickname      string        `json:"nickname"`
 	DefaultPort   int           `json:"default_port"`
@@ -87,6 +98,9 @@ func settingsPath() (string, error) {
 }
 
 func normalize(settings Settings) Settings {
+	if settings.Graphics != Pixel && settings.Graphics != Classic {
+		settings.Graphics = Auto
+	}
 	settings.Nickname = strings.TrimSpace(settings.Nickname)
 	if settings.Nickname == "" {
 		settings.Nickname = DefaultSettings().Nickname

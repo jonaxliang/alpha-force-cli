@@ -372,8 +372,7 @@ func (m Model) legend() []string {
 func (m Model) eventHUD(events []string, summary string) []string {
 	lines := []string{"", dashboardCombatTitleStyle.Render(m.tr("COMBAT / 战斗反馈", "COMBAT")) + "  " + summary, dashboardEventsTitleStyle.Render(m.tr("EVENTS / 事件日志", "EVENTS"))}
 	for _, e := range events {
-		if strings.HasPrefix(e, "开场倒计时") || strings.HasPrefix(e, "Opening countdown") ||
-			e == "倒计时结束，行动开始。" || e == "Countdown complete. Action begins." {
+		if countdownEvent(e) {
 			continue
 		}
 		if len(lines) >= 10 {
@@ -419,7 +418,7 @@ func (m Model) dashboard(mapLines, panel []string, width int, mode, nickname str
 	writeMatchColumns(&b, mapLines, panel, width, m.matchMapCellWidth())
 
 	b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")) + "  " + hudGoodStyle.Render(m.tr("WASD 移动  Shift/Z 冲刺  C 锁瞄  方向键/QE 瞄准  X 侦察", "WASD move  Shift/Z dash  C lock  Arrows/QE aim  X recon")))
-	b.WriteString("\n" + hudGoodStyle.Render(m.tr("Space/F 开火  R 装弹  1-5 道具  Esc 返回", "Space/F fire  R reload  1-5 item  Esc menu")))
+	b.WriteString("\n" + hudGoodStyle.Render(m.tr("Space/F 开火  R 装弹  1-5 道具  V 像素模式  Esc 返回", "Space/F fire  R reload  1-5 item  V Pixel  Esc menu")))
 	return centerBlock(b.String(), m.width)
 }
 
@@ -428,4 +427,9 @@ func (m Model) dashboardWidth(width int) int {
 		return 180
 	}
 	return min(m.width, max(100, tacticalMapGridOffsetX+width*m.matchMapCellWidth()+5+72))
+}
+
+func countdownEvent(e string) bool {
+	return strings.HasPrefix(e, "开场倒计时") || strings.HasPrefix(e, "Opening countdown") ||
+		e == "倒计时结束，行动开始。" || e == "Countdown complete. Action begins."
 }

@@ -20,10 +20,10 @@ type effectTime struct {
 	remaining time.Duration
 }
 type animation struct {
-	now, until, moved, hurt time.Time
-	startUntil              time.Time
-	previous                game.Position
-	times                   map[effectKey]effectTime
+	epoch, now, until, moved, hurt time.Time
+	startUntil                     time.Time
+	previous                       game.Position
+	times                          map[effectKey]effectTime
 }
 
 func shotKey(t game.Tracer) effectKey { return effectKey{'s', t.ImpactPosition, t.ShooterID} }

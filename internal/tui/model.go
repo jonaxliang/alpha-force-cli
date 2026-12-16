@@ -266,6 +266,9 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = m.tr("本地设置保存失败："+msg.err.Error()+"。请检查配置目录权限后重试。", "Failed to save local settings: "+msg.err.Error()+". Check config directory permissions and retry.")
 			return m, nil
 		}
+		if m.screen == screenSolo || m.screen == screenOnline {
+			return m, nil
+		}
 		m.status = m.tr("本地设置已保存，下次启动会自动加载。", "Local settings saved. They will load automatically next time.")
 		return m, nil
 	case hostStartedMsg:
@@ -540,6 +543,9 @@ func (m Model) mouseToMapCell(mouse tea.Mouse, arena game.Map) (int, int, bool) 
 	if arena.Width <= 0 || arena.Height <= 0 {
 		return 0, 0, false
 	}
+	if m.pixelMode() && m.activeViewport() {
+		return m.pixelMouse(mouse.X, mouse.Y, arena)
+	}
 	originX := mapOriginX + m.matchViewLeftPadding(arena.Width)
 	mapY := mouse.Y - (2 + len(m.warnings)) - tacticalMapGridOffsetY
 	if mouse.X < originX+tacticalMapGridOffsetX {
@@ -646,6 +652,19 @@ func (m Model) updateSettings(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			} else {
 				m.status = "语言已切换为中文，正在保存。"
 			}
+			return m, saveSettings(m.settings)
+		case "Graphics":
+			switch m.settings.Graphics {
+			case config.Auto:
+				m.settings.Graphics = config.Pixel
+			case config.Pixel:
+				m.settings.Graphics = config.Classic
+			default:
+				m.settings.Graphics = config.Auto
+			}
+			return m, saveSettings(m.settings)
+		case "Rain":
+			m.settings.DisableRain = !m.settings.DisableRain
 			return m, saveSettings(m.settings)
 		case "Sound":
 			if !msg.IsRepeat {
@@ -812,6 +831,8 @@ func (m Model) settingsView() string {
 		m.tr("重置配置", "Reset Settings"),
 		m.tr("语言: ", "Language: ") + m.language().DisplayName(),
 		m.tr("8-bit 音效: ", "8-bit Sound: ") + m.onOff(!m.settings.Muted),
+		m.tr("画面模式: ", "Graphics: ") + m.graphicsText(),
+		m.tr("雨夜特效: ", "Rain: ") + m.onOff(!m.settings.DisableRain),
 		m.tr("返回", "Back"),
 	}
 
@@ -875,7 +896,7 @@ func menuItems() []string {
 }
 
 func settingsItems() []string {
-	return []string{"Nickname", "Default Port", "Mouse Input", "Reset Settings", "Language", "Sound", "Back"}
+	return []string{"Nickname", "Default Port", "Mouse Input", "Reset Settings", "Language", "Sound", "Graphics", "Rain", "Back"}
 }
 
 func padMenuLabel(label string) string {
