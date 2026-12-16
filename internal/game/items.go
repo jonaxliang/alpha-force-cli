@@ -10,6 +10,13 @@ import (
 const (
 	MaxInventorySlots  = 5
 	MedkitHealAmount   = 30
+	ArmorPlateAmount   = 50
+	FragGrenadeRange   = 4
+	FragGrenadeRadius  = 1
+	FragGrenadeDamage  = 50
+	IntelLootValue     = 25000
+	GoldBarLootValue   = 50000
+	DogtagLootValue    = 15000
 	SmokeCloudRadius   = 1
 	SmokeCloudDuration = 6 * time.Second
 )
@@ -19,6 +26,11 @@ type ItemKind int
 const (
 	ItemSmokeGrenade ItemKind = iota + 1
 	ItemMedkit
+	ItemArmorPlate
+	ItemFragGrenade
+	ItemIntel
+	ItemGoldBar
+	ItemDogtag
 )
 
 type InventoryItem struct {
@@ -58,9 +70,45 @@ func (k ItemKind) String() string {
 		return "烟雾弹"
 	case ItemMedkit:
 		return "急救包"
+	case ItemArmorPlate:
+		return "防弹插板"
+	case ItemFragGrenade:
+		return "破片手雷"
+	case ItemIntel:
+		return "加密磁盘"
+	case ItemGoldBar:
+		return "曼德尔金砖"
+	case ItemDogtag:
+		return "干员铭牌箱"
 	default:
 		return "未知道具"
 	}
+}
+
+func (k ItemKind) IsValuable() bool {
+	switch k {
+	case ItemIntel, ItemGoldBar, ItemDogtag:
+		return true
+	default:
+		return false
+	}
+}
+
+func (k ItemKind) Value() int {
+	switch k {
+	case ItemIntel:
+		return IntelLootValue
+	case ItemGoldBar:
+		return GoldBarLootValue
+	case ItemDogtag:
+		return DogtagLootValue
+	default:
+		return 0
+	}
+}
+
+func ItemName(language i18n.Language, kind ItemKind) string {
+	return itemName(language, kind)
 }
 
 func itemName(language i18n.Language, kind ItemKind) string {
@@ -70,6 +118,16 @@ func itemName(language i18n.Language, kind ItemKind) string {
 			return "Smoke Grenade"
 		case ItemMedkit:
 			return "Medkit"
+		case ItemArmorPlate:
+			return "Armor Plate"
+		case ItemFragGrenade:
+			return "Frag Grenade"
+		case ItemIntel:
+			return "Classified Intel"
+		case ItemGoldBar:
+			return "Mandel Gold Bar"
+		case ItemDogtag:
+			return "Dogtag Crate"
 		default:
 			return "Unknown Item"
 		}
@@ -102,7 +160,7 @@ func (m *Match) UseLocalInventorySlot(slot int) ItemUseResult {
 	if m == nil || m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return ItemUseResult{Slot: slot, Reason: "match unavailable"}
 	}
-	result := useInventorySlot(m.language, &m.local, slot, &m.smokes, m.addEvent)
+	result := useInventorySlot(m.language, m.arena, &m.local, slot, &m.smokes, &m.blasts, m.allCombatants(), &m.items, m.addEvent, m.updateOutcome)
 	if result.Used {
 		_ = m.PickupLocalItem()
 	}
@@ -113,12 +171,22 @@ func pickupItemAt(language i18n.Language, combatant *Combatant, position Positio
 	if combatant == nil || items == nil {
 		return PickupResult{Reason: "match unavailable"}
 	}
-	if len(combatant.Inventory) >= MaxInventorySlots {
-		return PickupResult{Reason: "inventory full"}
-	}
 	for i, item := range *items {
 		if item.Position != position {
 			continue
+		}
+		if item.Kind.IsValuable() {
+			value := item.Kind.Value()
+			combatant.LootValue += value
+			combatant.LootCount++
+			*items = append((*items)[:i], (*items)[i+1:]...)
+			if addEvent != nil {
+				addEvent(pickedUpValuableEvent(language, combatant.Nickname, item.Kind, value))
+			}
+			return PickupResult{PickedUp: true, Kind: item.Kind}
+		}
+		if len(combatant.Inventory) >= MaxInventorySlots {
+			return PickupResult{Reason: "inventory full"}
 		}
 		combatant.Inventory = append(combatant.Inventory, InventoryItem{Kind: item.Kind})
 		*items = append((*items)[:i], (*items)[i+1:]...)
@@ -131,7 +199,18 @@ func pickupItemAt(language i18n.Language, combatant *Combatant, position Positio
 	return PickupResult{Reason: "no item"}
 }
 
-func useInventorySlot(language i18n.Language, combatant *Combatant, slot int, smokes *[]SmokeCloud, addEvent func(string)) ItemUseResult {
+func useInventorySlot(
+	language i18n.Language,
+	arena Map,
+	combatant *Combatant,
+	slot int,
+	smokes *[]SmokeCloud,
+	blasts *[]BlastEffect,
+	targets []*Combatant,
+	items *[]GroundItem,
+	addEvent func(string),
+	updateOutcome func(),
+) ItemUseResult {
 	if combatant == nil {
 		return ItemUseResult{Slot: slot, Reason: "match unavailable"}
 	}
@@ -148,6 +227,14 @@ func useInventorySlot(language i18n.Language, combatant *Combatant, slot int, sm
 		if combatant.Health > StartingHealth {
 			combatant.Health = StartingHealth
 		}
+	case ItemArmorPlate:
+		if combatant.Armor >= MaxArmor {
+			return ItemUseResult{Slot: slot, Kind: item.Kind, Reason: "armor full"}
+		}
+		combatant.Armor += ArmorPlateAmount
+		if combatant.Armor > MaxArmor {
+			combatant.Armor = MaxArmor
+		}
 	case ItemSmokeGrenade:
 		if smokes == nil {
 			return ItemUseResult{Slot: slot, Kind: item.Kind, Reason: "match unavailable"}
@@ -158,6 +245,50 @@ func useInventorySlot(language i18n.Language, combatant *Combatant, slot int, sm
 			Radius:    SmokeCloudRadius,
 			Remaining: SmokeCloudDuration,
 		})
+	case ItemFragGrenade:
+		center := resolveFragDestination(arena, combatant.Position, combatant.Aim, FragGrenadeRange)
+		if blasts != nil {
+			*blasts = append(*blasts, BlastEffect{
+				Center:    center,
+				Radius:    FragGrenadeRadius,
+				Remaining: BlastLifetime,
+			})
+		}
+		combatant.Inventory = append(combatant.Inventory[:slot-1], combatant.Inventory[slot:]...)
+		if addEvent != nil {
+			addEvent(usedItemEvent(language, combatant.Nickname, item.Kind))
+		}
+		for _, target := range targets {
+			if target == nil || !target.Alive {
+				continue
+			}
+			if chebyshevDistance(center, target.Position) > FragGrenadeRadius {
+				continue
+			}
+			beforeTotal := target.Health + target.Armor
+			eliminated := applyDamage(target, FragGrenadeDamage)
+			actualDamage := beforeTotal - (target.Health + target.Armor)
+			if target.ID != combatant.ID {
+				combatant.DamageDealt += actualDamage
+			}
+			target.DamageTaken += actualDamage
+			if addEvent != nil {
+				addEvent(hitEvent(language, combatant.Nickname, target.Nickname, actualDamage))
+			}
+			if eliminated {
+				if target.ID != combatant.ID {
+					combatant.Eliminations++
+				}
+				dropEnemyLoot(items, target.Position)
+				if addEvent != nil {
+					addEvent(eliminatedEvent(language, combatant.Nickname, target.Nickname))
+				}
+			}
+		}
+		if updateOutcome != nil {
+			updateOutcome()
+		}
+		return ItemUseResult{Used: true, Kind: item.Kind, Slot: slot}
 	default:
 		return ItemUseResult{Slot: slot, Kind: item.Kind, Reason: "unknown item"}
 	}
@@ -167,6 +298,30 @@ func useInventorySlot(language i18n.Language, combatant *Combatant, slot int, sm
 		addEvent(usedItemEvent(language, combatant.Nickname, item.Kind))
 	}
 	return ItemUseResult{Used: true, Kind: item.Kind, Slot: slot}
+}
+
+func resolveFragDestination(arena Map, origin Position, direction Direction, maxRange int) Position {
+	delta := direction.Delta()
+	current := origin
+	for step := 0; step < maxRange; step++ {
+		next := current.Add(delta)
+		if arena.TileAt(next) == TileWall {
+			break
+		}
+		current = next
+	}
+	return current
+}
+
+func dropEnemyLoot(items *[]GroundItem, position Position) {
+	if items == nil {
+		return
+	}
+	*items = append(*items, GroundItem{
+		ID:       fmt.Sprintf("dogtag-%d", len(*items)+1),
+		Kind:     ItemDogtag,
+		Position: position,
+	})
 }
 
 func advanceSmokeClouds(smokes []SmokeCloud, delta time.Duration) []SmokeCloud {
@@ -195,9 +350,15 @@ func smokeBlocksPosition(smokes []SmokeCloud, position Position) bool {
 func defaultGroundItems(arena Map) []GroundItem {
 	candidates := []GroundItem{
 		{ID: "smoke-1", Kind: ItemSmokeGrenade, Position: Position{X: 6, Y: 6}},
-		{ID: "medkit-1", Kind: ItemMedkit, Position: Position{X: 15, Y: 9}},
+		{ID: "medkit-1", Kind: ItemMedkit, Position: Position{X: 19, Y: 6}},
+		{ID: "armor-1", Kind: ItemArmorPlate, Position: Position{X: 8, Y: 15}},
+		{ID: "frag-1", Kind: ItemFragGrenade, Position: Position{X: 18, Y: 10}},
+		{ID: "gold-1", Kind: ItemGoldBar, Position: Position{X: 18, Y: 2}},
+		{ID: "gold-2", Kind: ItemGoldBar, Position: Position{X: 18, Y: 14}},
+		{ID: "intel-1", Kind: ItemIntel, Position: Position{X: 35, Y: 2}},
+		{ID: "armor-2", Kind: ItemArmorPlate, Position: Position{X: 31, Y: 4}},
 		{ID: "smoke-2", Kind: ItemSmokeGrenade, Position: Position{X: 27, Y: 6}},
-		{ID: "medkit-2", Kind: ItemMedkit, Position: Position{X: 31, Y: 11}},
+		{ID: "medkit-2", Kind: ItemMedkit, Position: Position{X: 31, Y: 12}},
 	}
 	items := make([]GroundItem, 0, len(candidates))
 	for _, item := range candidates {

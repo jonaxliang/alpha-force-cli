@@ -161,6 +161,42 @@ func TestCloneSnapshotPreservesTracerElimination(t *testing.T) {
 	}
 }
 
+func TestCloneSnapshotDeepClonesDeltaForceEffects(t *testing.T) {
+	original := &game.OnlineSnapshot{
+		DashTrails: []game.DashTrail{{
+			Cells:     []game.Position{{X: 1, Y: 1}, {X: 2, Y: 1}},
+			Direction: game.DirectionEast,
+			Remaining: game.DashTrailLifetime,
+		}},
+		ReconPulses: []game.ReconPulse{{
+			Origin:    game.Position{X: 3, Y: 3},
+			Radius:    2,
+			MaxRadius: game.ReconPulseMaxRadius,
+			Remaining: game.ReconPulseLifetime,
+		}},
+		Blasts: []game.BlastEffect{{
+			Center:    game.Position{X: 4, Y: 4},
+			Radius:    1,
+			Remaining: game.BlastLifetime,
+		}},
+	}
+
+	cloned := cloneSnapshot(original)
+	original.DashTrails[0].Cells[0] = game.Position{X: 9, Y: 9}
+	original.ReconPulses[0].Radius = 99
+	original.Blasts[0].Radius = 99
+
+	if cloned.DashTrails[0].Cells[0] != (game.Position{X: 1, Y: 1}) {
+		t.Fatalf("cloned DashTrails shared backing array: %+v", cloned.DashTrails)
+	}
+	if cloned.ReconPulses[0].Radius != 2 {
+		t.Fatalf("cloned ReconPulses shared backing array: %+v", cloned.ReconPulses)
+	}
+	if cloned.Blasts[0].Radius != 1 {
+		t.Fatalf("cloned Blasts shared backing array: %+v", cloned.Blasts)
+	}
+}
+
 func TestStartHostReportsBindFailure(t *testing.T) {
 	listener, err := net.Listen("tcp", ":0")
 	if err != nil {

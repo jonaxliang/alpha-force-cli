@@ -119,6 +119,18 @@ func cloneSnapshot(snapshot *game.OnlineSnapshot) *game.OnlineSnapshot {
 			Remaining:      tracer.Remaining,
 		}
 	}
+	if len(snapshot.DashTrails) > 0 {
+		cloned.DashTrails = make([]game.DashTrail, len(snapshot.DashTrails))
+		for i, trail := range snapshot.DashTrails {
+			cloned.DashTrails[i] = game.DashTrail{
+				Cells:     append([]game.Position(nil), trail.Cells...),
+				Direction: trail.Direction,
+				Remaining: trail.Remaining,
+			}
+		}
+	}
+	cloned.ReconPulses = append([]game.ReconPulse(nil), snapshot.ReconPulses...)
+	cloned.Blasts = append([]game.BlastEffect(nil), snapshot.Blasts...)
 	cloned.Events = append([]string(nil), snapshot.Events...)
 	cloned.GroundItems = append([]game.GroundItem(nil), snapshot.GroundItems...)
 	cloned.SmokeClouds = append([]game.SmokeCloud(nil), snapshot.SmokeClouds...)

@@ -223,6 +223,25 @@ func TestDecideRepositionAvoidsCrowdingFriendlyOccupiedTiles(t *testing.T) {
 	}
 }
 
+func TestDecideNavigatesAroundInteriorWallUsingBFSFallback(t *testing.T) {
+	world := testWorld([]string{
+		"#########",
+		"#.......#",
+		"######..#",
+		"#.......#",
+		"#########",
+	}, ai.Position{X: 2, Y: 1})
+	world.Hostiles = []ai.Combatant{{ID: "player", Position: ai.Position{X: 2, Y: 3}, Alive: true}}
+
+	decision := ai.Decide(world)
+	if decision.Action != ai.ActionReposition {
+		t.Fatalf("action = %v, want reposition around interior wall; decision: %+v", decision.Action, decision)
+	}
+	if decision.MoveTo != (ai.Position{X: 3, Y: 1}) {
+		t.Fatalf("move = %+v, want step east toward doorway (3,1)", decision.MoveTo)
+	}
+}
+
 func testWorld(rows []string, self ai.Position) ai.World {
 	height := len(rows)
 	width := len(rows[0])

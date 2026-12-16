@@ -1,7 +1,45 @@
+# Local binaries & build outputs
 bin/
-release/
-issues/
 /alpha-force
+/alpha-force.exe
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Release & packaging artifacts
+release/
+dist/
+
+# Go test, coverage, profiling & workspace files
 *.test
-coverage.out
+*.out
+coverage.*
+*.prof
+go.work
+go.work.sum
+
+# Local planning notes & private workflow directories
+issues/
+.superpowers/
+.claude/
+.codex/
+.cursor/
+.gemini/
+
+# Logs & local environment files
+*.log
+.env
+.env.*
+
+# OS & editor files
 .DS_Store
+._*
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~

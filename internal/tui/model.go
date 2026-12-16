@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
@@ -25,6 +26,12 @@ var (
 			Background(lipgloss.Color("#2563EB")).
 			Bold(true).
 			Padding(0, 2)
+	menuArtStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#38BDF8")).
+			Bold(true)
+	menuEmblemStyle = lipgloss.NewStyle().
+			Foreground(lipgloss.Color("#FACC15")).
+			Bold(true)
 	menuSubtitleStyle = lipgloss.NewStyle().
 				Foreground(lipgloss.Color("#67E8F9")).
 				Bold(true)
@@ -178,6 +185,11 @@ type Model struct {
 	onlineSnapshot      *game.OnlineSnapshot
 	onlineLocalID       string
 	countdownBellSecond int
+	aimLock             bool
+	lastMoveDir         game.Direction
+	hasLastMoveDir      bool
+	lastAimArrow        game.Direction
+	lastAimArrowAt      time.Time
 
 	width  int
 	height int
@@ -385,8 +397,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
 	case tea.MouseMsg:
-		if !m.isTooSmall() && m.screen == screenSolo && m.settings.MouseInput {
-			return m.updateSoloMouse(msg)
+		if !m.isTooSmall() && m.settings.MouseInput {
+			if m.screen == screenSolo {
+				return m.updateSoloMouse(msg)
+			}
+			if m.screen == screenOnline {
+				return m.updateOnlineMouse(msg)
+			}
 		}
 		return m, nil
 	default:
@@ -466,11 +483,19 @@ func (m Model) View() string {
 	if m.screen == screenSolo {
 		b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")))
 		b.WriteString("  ")
-		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire  R reload  1-5道具  Esc返回  Ctrl+C退出", "WASD move  Q/E aim  Space/F fire  R reload  1-5 item  Esc menu  Ctrl+C quit")))
+		if m.useCompactMatchMap() {
+			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动 Shift冲刺 C锁瞄 ↑↓←→/QE瞄准 X侦察 Space/F开火 R装弹 1-5道具 Esc", "WASD move Shift dash C lock Arrows/QE aim X recon Space/F fire R reload 1-5 Esc")))
+		} else {
+			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Shift+WASD/Z 冲刺  C/Tab 锁瞄  ↑↓←→/QE 瞄准  X 侦察  Space/F 开火  R 装弹  1-5 道具  Esc 返回", "WASD move  Shift+WASD/Z dash  C/Tab aim-lock  Arrows/QE aim  X recon  Space/F fire  R reload  1-5 item  Esc menu")))
+		}
 	} else if m.screen == screenOnline {
 		b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")))
 		b.WriteString("  ")
-		b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Q/E 瞄准  Space/F fire  R reload  1-5道具  Esc离开  Ctrl+C退出", "WASD move  Q/E aim  Space/F fire  R reload  1-5 item  Esc leave  Ctrl+C quit")))
+		if m.useCompactMatchMap() {
+			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动 Shift冲刺 C锁瞄 ↑↓←→/QE瞄准 X侦察 Space/F fire R reload 1-5道具 Esc", "WASD move Shift dash C lock Arrows/QE aim X recon Space/F fire R reload 1-5 Esc")))
+		} else {
+			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Shift+WASD/Z 冲刺  C/Tab 锁瞄  ↑↓←→/QE 瞄准  X 侦察  Space/F fire  R reload  1-5 道具  Esc 离开", "WASD move  Shift+WASD/Z dash  C/Tab aim-lock  Arrows/QE aim  X recon  Space/F fire  R reload  1-5 item  Esc leave")))
+		}
 	} else if m.screen == screenLobby {
 		b.WriteString(m.tr("操作：Host 按 Enter 或 S 开始，Esc 返回主菜单，Ctrl+C 退出。", "Controls: Host presses Enter or S to start, Esc returns to main menu, Ctrl+C quits."))
 	} else {
@@ -488,6 +513,12 @@ func (m Model) panelView(body string) string {
 	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
 	b.WriteString(menuSubtitleStyle.Render(m.tr("战术终端 / LAN PvPvE", "Tactical terminal / LAN PvPvE")))
+	b.WriteString("\n")
+	b.WriteString(menuArtStyle.Render("▄▀█ █░░ █▀█ █░█ ▄▀█   █▀▀ █▀█ █▀█ █▀▀ █▀▀"))
+	b.WriteByte('\n')
+	b.WriteString(menuArtStyle.Render("█▀█ █▄▄ █▀▀ █▀█ █▀█   █▀░ █▄█ █▀▄ █▄▄ ██▄"))
+	b.WriteByte('\n')
+	b.WriteString(menuEmblemStyle.Render(m.tr("══════════ ╾━╤╦══▀  零号大坝 · 烽火地带 ══════════", "══════════ ╾━╤╦══▀  ZERO DAM · HAZARD OPS ══════════")))
 	b.WriteString("\n\n")
 	if len(m.warnings) > 0 {
 		for _, warning := range m.warnings {
@@ -550,6 +581,30 @@ func centerBlock(view string, width int) string {
 	return strings.Join(lines, "\n")
 }
 
+func (m Model) matchViewLeftPadding() int {
+	if m.width <= 0 {
+		return 0
+	}
+	var view string
+	if m.screen == screenSolo {
+		view = m.soloView()
+	} else if m.screen == screenOnline {
+		view = m.onlineView()
+	} else {
+		return 0
+	}
+	blockWidth := 0
+	for _, line := range strings.Split(view, "\n") {
+		if lineWidth := lipgloss.Width(line); lineWidth > blockWidth {
+			blockWidth = lineWidth
+		}
+	}
+	if blockWidth >= m.width {
+		return 0
+	}
+	return (m.width - blockWidth) / 2
+}
+
 func (m Model) useCompactMatchMap() bool {
 	return m.width > 0 && m.width <= m.appConfig.TUI.MinWidth
 }
@@ -576,6 +631,8 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch menuItems()[m.menuCursor] {
 		case "Solo Mode":
 			m.match = game.NewSoloMatchWithLanguage(m.settings.Nickname, m.language())
+			m.hasLastMoveDir = false
+			m.lastAimArrowAt = time.Time{}
 			m.screen = screenSolo
 			m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
 			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
@@ -739,6 +796,12 @@ func (m Model) menuView() string {
 	b.WriteString(appHeaderTitle())
 	b.WriteByte('\n')
 	b.WriteString(menuSubtitleStyle.Render(m.tr("战术终端 / LAN PvPvE", "Tactical terminal / LAN PvPvE")))
+	b.WriteString("\n")
+	b.WriteString(menuArtStyle.Render("▄▀█ █░░ █▀█ █░█ ▄▀█   █▀▀ █▀█ █▀█ █▀▀ █▀▀"))
+	b.WriteByte('\n')
+	b.WriteString(menuArtStyle.Render("█▀█ █▄▄ █▀▀ █▀█ █▀█   █▀░ █▄█ █▀▄ █▄▄ ██▄"))
+	b.WriteByte('\n')
+	b.WriteString(menuEmblemStyle.Render(m.tr("══════════ ╾━╤╦══▀  零号大坝 · 烽火地带 ══════════", "══════════ ╾━╤╦══▀  ZERO DAM · HAZARD OPS ══════════")))
 	b.WriteString("\n\n")
 	if len(m.warnings) > 0 {
 		for _, warning := range m.warnings {
@@ -922,10 +985,26 @@ func damageSummaryFromEvents(localName string, events []string) (int, int) {
 }
 
 func soloOutcomeBanner(outcome game.Outcome) string {
+	return soloOutcomeBannerDetailed(outcome, false, false)
+}
+
+func soloOutcomeBannerDetailed(outcome game.Outcome, extracted bool, english bool) string {
 	switch outcome {
 	case game.OutcomeVictory:
+		if extracted {
+			if english {
+				return "!!! MATCH COMPLETE: EXTRACTED SAFELY !!!"
+			}
+			return "!!! 对局结束：安全撤离（胜利） !!!"
+		}
+		if english {
+			return "!!! MATCH COMPLETE: VICTORY !!!"
+		}
 		return "!!! 对局结束：胜利 !!!"
 	case game.OutcomeFailure:
+		if english {
+			return "!!! MATCH COMPLETE: DEFEAT !!!"
+		}
 		return "!!! 对局结束：失败 !!!"
 	default:
 		return ""
@@ -940,6 +1019,9 @@ func onlineOutcomeBanner(snapshot game.OnlineSnapshot, localID string) string {
 	result := "失败"
 	if snapshot.Outcome == game.OutcomeVictory && (snapshot.WinnerID == "" || snapshot.WinnerID == localID) {
 		result = "胜利"
+		if snapshot.Extracted {
+			result = "安全撤离"
+		}
 	}
 	if snapshot.WinnerName != "" {
 		return fmt.Sprintf("!!! 对局结束：%s | 获胜者：%s !!!", result, snapshot.WinnerName)
@@ -953,6 +1035,14 @@ func styleEvent(event string) string {
 	case strings.Contains(event, "淘汰") || strings.Contains(event, "失败") || strings.Contains(event, "断线") ||
 		strings.Contains(lower, "failed") || strings.Contains(lower, "eliminated") || strings.Contains(lower, "disconnected"):
 		return hudBadStyle.Render(event)
+	case strings.Contains(event, "成功撤离") || strings.Contains(lower, "extracted safely"):
+		return meterExtStyle.Render(event)
+	case strings.Contains(event, "搜刮") || strings.Contains(lower, "secured "):
+		return meterLootStyle.Render(event)
+	case strings.Contains(event, "侦察脉冲") || strings.Contains(lower, "recon pulse"):
+		return meterArmorStyle.Render(event)
+	case strings.Contains(event, "撤离") || strings.Contains(lower, "extraction"):
+		return meterExtStyle.Render(event)
 	case strings.Contains(event, "命中") || strings.Contains(lower, "hit "):
 		return hudWarnStyle.Render(event)
 	case strings.Contains(event, "胜利") || strings.Contains(event, "获胜") || strings.Contains(lower, "complete") || strings.Contains(lower, "wins"):

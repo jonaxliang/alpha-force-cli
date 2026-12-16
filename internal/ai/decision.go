@@ -328,6 +328,9 @@ func stepToward(world World, destination Position) (Position, bool) {
 		}
 	}
 	if !found || bestDistance >= currentDistance {
+		if step, ok := bfsNextStep(world, destination, false); ok {
+			return step, true
+		}
 		return self, false
 	}
 	return best, true
@@ -335,6 +338,7 @@ func stepToward(world World, destination Position) (Position, bool) {
 
 func repositionStep(world World, target Combatant) (Position, bool) {
 	self := world.Self.Position
+	currentDistance := distance(self, target.Position)
 	var best Position
 	bestDistance := 0
 	found := false
@@ -356,7 +360,78 @@ func repositionStep(world World, target Combatant) (Position, bool) {
 		}
 	}
 
+	if found && (distance(best, target.Position) < currentDistance || bestDistance < 0) {
+		return best, true
+	}
+	if step, ok := bfsNextStep(world, target.Position, true); ok {
+		return step, true
+	}
 	return best, found
+}
+
+func bfsNextStep(world World, destination Position, stopAdjacent bool) (Position, bool) {
+	self := world.Self.Position
+	if self == destination || world.Width <= 0 || world.Height <= 0 {
+		return self, false
+	}
+	type node struct {
+		pos       Position
+		firstStep Position
+	}
+	visited := make(map[Position]bool, 64)
+	visited[self] = true
+	queue := make([]node, 0, 64)
+
+	for _, direction := range directionsToward(self, destination) {
+		next := self.Add(direction.Delta())
+		if next == destination && !stopAdjacent {
+			if world.IsPassable(next) && !world.IsOccupied(next) {
+				return next, true
+			}
+			continue
+		}
+		if next == destination || !world.IsPassable(next) || world.IsOccupied(next) {
+			continue
+		}
+		if stopAdjacent && isAdjacent(next, destination) {
+			return next, true
+		}
+		visited[next] = true
+		queue = append(queue, node{pos: next, firstStep: next})
+	}
+
+	const maxExpanded = 160
+	expanded := 0
+	for len(queue) > 0 && expanded < maxExpanded {
+		current := queue[0]
+		queue = queue[1:]
+		expanded++
+
+		for _, direction := range directionsToward(current.pos, destination) {
+			next := current.pos.Add(direction.Delta())
+			if visited[next] {
+				continue
+			}
+			if next == destination {
+				if stopAdjacent {
+					return current.firstStep, true
+				}
+				if world.IsPassable(next) && !world.IsOccupied(next) {
+					return current.firstStep, true
+				}
+				continue
+			}
+			if !world.IsPassable(next) || world.IsOccupied(next) {
+				continue
+			}
+			if stopAdjacent && isAdjacent(next, destination) {
+				return current.firstStep, true
+			}
+			visited[next] = true
+			queue = append(queue, node{pos: next, firstStep: current.firstStep})
+		}
+	}
+	return self, false
 }
 
 func flankStep(world World, target Combatant) (Position, bool) {

@@ -69,6 +69,9 @@ func (m *Match) Tick(delta time.Duration) {
 	}
 
 	m.advanceTracers(delta)
+	m.dashTrails = advanceDashTrails(m.dashTrails, delta)
+	m.reconPulses = advanceReconPulses(m.reconPulses, delta)
+	m.blasts = advanceBlasts(m.blasts, delta)
 	m.smokes = advanceSmokeClouds(m.smokes, delta)
 	if m.outcome != OutcomeActive {
 		return
@@ -80,13 +83,16 @@ func (m *Match) Tick(delta time.Duration) {
 	m.elapsed += delta
 
 	advanceWeaponTimers(&m.local, delta)
+	advanceTacticalTimers(&m.local, delta)
 	for i := range m.opponents {
 		advanceWeaponTimers(&m.opponents[i], delta)
+		advanceTacticalTimers(&m.opponents[i], delta)
 		advanceComputerMovementTimer(&m.opponents[i], delta)
 		advanceComputerFireTimer(&m.opponents[i], delta)
 	}
 
 	m.runComputerOpponents()
+	m.advanceLocalExtraction(delta)
 	m.updateOutcome()
 }
 
@@ -124,6 +130,7 @@ func (m *Match) fireCombatant(shooter *Combatant) ShotResult {
 		shooter,
 		m.traceShot,
 		m.combatantByID,
+		&m.items,
 		m.addEvent,
 		m.addTracer,
 		m.updateOutcome,
@@ -136,6 +143,7 @@ func resolveCombatantFire(
 	shooter *Combatant,
 	traceShot func(string, Position, Direction) shotTrace,
 	combatantByID func(string) *Combatant,
+	items *[]GroundItem,
 	addEvent func(string),
 	addTracer func(shotTrace),
 	updateOutcome func(),
@@ -177,10 +185,10 @@ func resolveCombatantFire(
 	if trace.Impact == ShotImpactCombatant {
 		target := combatantByID(trace.TargetID)
 		if target != nil && target.Alive {
-			beforeHealth := target.Health
+			beforeTotal := target.Health + target.Armor
 			result.Damage = BasicRifleDamage
 			result.Eliminated = applyDamage(target, BasicRifleDamage)
-			actualDamage := beforeHealth - target.Health
+			actualDamage := beforeTotal - (target.Health + target.Armor)
 			shooter.Hits++
 			shooter.DamageDealt += actualDamage
 			target.DamageTaken += actualDamage
@@ -188,6 +196,7 @@ func resolveCombatantFire(
 			addEvent(hitEvent(language, shooter.Nickname, target.Nickname, actualDamage))
 			if result.Eliminated {
 				shooter.Eliminations++
+				dropEnemyLoot(items, target.Position)
 				addEvent(eliminatedEvent(language, shooter.Nickname, target.Nickname))
 			}
 		}
@@ -482,6 +491,39 @@ func (m *Match) advanceTracers(delta time.Duration) {
 	m.tracers = active
 }
 
+func (m *Match) allCombatants() []*Combatant {
+	all := make([]*Combatant, 0, 1+len(m.opponents))
+	all = append(all, &m.local)
+	for i := range m.opponents {
+		all = append(all, &m.opponents[i])
+	}
+	return all
+}
+
+func (m *Match) advanceLocalExtraction(delta time.Duration) {
+	if m.outcome != OutcomeActive || !m.local.Alive {
+		return
+	}
+	if !m.arena.IsExtraction(m.local.Position) {
+		if m.local.ExtractionProgress > 0 {
+			m.local.ExtractionProgress = 0
+			m.addEvent(extractionCancelledEvent(m.language, m.local.Nickname))
+		}
+		return
+	}
+	if m.local.ExtractionProgress == 0 {
+		m.addEvent(extractionStartedEvent(m.language, m.local.Nickname))
+	}
+	m.local.ExtractionProgress += delta
+	if m.local.ExtractionProgress >= ExtractionDuration {
+		m.local.ExtractionProgress = ExtractionDuration
+		m.local.Extracted = true
+		m.extracted = true
+		m.outcome = OutcomeVictory
+		m.addEvent(extractedVictoryEvent(m.language, m.local.Nickname, m.local.LootValue))
+	}
+}
+
 func (m *Match) updateOutcome() {
 	if m.outcome != OutcomeActive {
 		return
@@ -493,6 +535,7 @@ func (m *Match) updateOutcome() {
 	}
 	if m.AliveOpponentCount() == 0 {
 		m.outcome = OutcomeVictory
+		m.local.LootValue += FullClearLootBonus
 		m.addEvent(soloVictoryEvent(m.language))
 	}
 }
@@ -530,7 +573,121 @@ func startReload(combatant *Combatant) bool {
 	return true
 }
 
+func advanceTacticalTimers(combatant *Combatant, delta time.Duration) {
+	if combatant.ReconCooldown > 0 {
+		combatant.ReconCooldown -= delta
+		if combatant.ReconCooldown < 0 {
+			combatant.ReconCooldown = 0
+		}
+	}
+	if combatant.ReconTaggedRemaining > 0 {
+		combatant.ReconTaggedRemaining -= delta
+		if combatant.ReconTaggedRemaining < 0 {
+			combatant.ReconTaggedRemaining = 0
+		}
+	}
+	if combatant.Alive && combatant.Stamina < MaxStamina {
+		combatant.staminaCarry += delta
+		stepInterval := time.Second / StaminaRegenPerSecond
+		if stepInterval > 0 {
+			gained := int(combatant.staminaCarry / stepInterval)
+			if gained > 0 {
+				combatant.staminaCarry -= time.Duration(gained) * stepInterval
+				combatant.Stamina += gained
+				if combatant.Stamina > MaxStamina {
+					combatant.Stamina = MaxStamina
+					combatant.staminaCarry = 0
+				}
+			}
+		}
+	} else {
+		combatant.staminaCarry = 0
+	}
+}
+
+func advanceDashTrails(trails []DashTrail, delta time.Duration) []DashTrail {
+	active := trails[:0]
+	for _, trail := range trails {
+		trail.Remaining -= delta
+		if trail.Remaining > 0 {
+			active = append(active, trail)
+		}
+	}
+	return active
+}
+
+func advanceReconPulses(pulses []ReconPulse, delta time.Duration) []ReconPulse {
+	active := pulses[:0]
+	for _, pulse := range pulses {
+		pulse.Remaining -= delta
+		if pulse.Remaining > 0 {
+			if pulse.Duration > 0 {
+				progress := 1.0 - float64(pulse.Remaining)/float64(pulse.Duration)
+				if progress < 0 {
+					progress = 0
+				}
+				if progress > 1 {
+					progress = 1
+				}
+				radius := int(progress*float64(pulse.MaxRadius)) + 1
+				if radius > pulse.MaxRadius {
+					radius = pulse.MaxRadius
+				}
+				pulse.Radius = radius
+			}
+			active = append(active, pulse)
+		}
+	}
+	return active
+}
+
+func advanceBlasts(blasts []BlastEffect, delta time.Duration) []BlastEffect {
+	active := blasts[:0]
+	for _, blast := range blasts {
+		blast.Remaining -= delta
+		if blast.Remaining > 0 {
+			active = append(active, blast)
+		}
+	}
+	return active
+}
+
+func cloneDashTrails(trails []DashTrail) []DashTrail {
+	if len(trails) == 0 {
+		return nil
+	}
+	cloned := make([]DashTrail, len(trails))
+	for i, trail := range trails {
+		cloned[i] = DashTrail{
+			Cells:     append([]Position(nil), trail.Cells...),
+			Direction: trail.Direction,
+			Remaining: trail.Remaining,
+		}
+	}
+	return cloned
+}
+
+func chebyshevDistance(a, b Position) int {
+	dx := abs(a.X - b.X)
+	dy := abs(a.Y - b.Y)
+	if dx > dy {
+		return dx
+	}
+	return dy
+}
+
 func applyDamage(combatant *Combatant, damage int) bool {
+	if damage <= 0 {
+		return false
+	}
+	if combatant.Armor > 0 {
+		absorbed := damage
+		if absorbed > combatant.Armor {
+			absorbed = combatant.Armor
+		}
+		combatant.Armor -= absorbed
+		damage -= absorbed
+	}
 	combatant.Health -= damage
 	if combatant.Health > 0 {
 		return false
@@ -539,6 +696,7 @@ func applyDamage(combatant *Combatant, damage int) bool {
 	combatant.Alive = false
 	combatant.Reloading = false
 	combatant.ReloadRemaining = 0
+	combatant.ExtractionProgress = 0
 	return true
 }
 

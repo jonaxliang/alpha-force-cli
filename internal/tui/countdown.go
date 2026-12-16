@@ -38,14 +38,14 @@ func openingCountdownGoalText(mode string) string {
 func openingCountdownGoalTextForLanguage(mode string, english bool) string {
 	if mode == "Online" {
 		if english {
-			return "Goal: be the last surviving Player, or eliminate all Computer Opponents with your team."
+			return "Goal: be the last surviving Player, eliminate all Computer Opponents, or extract at EX with loot."
 		}
-		return "目标：成为最后存活的 Player，或和队友淘汰所有 Computer Opponents。"
+		return "目标：成为最后存活的 Player，或和队友淘汰所有 Computer Opponents。也可搜刮物资前往 EX 安全撤离。"
 	}
 	if english {
-		return "Goal: eliminate all Computer Opponents to win."
+		return "Goal: eliminate all Computer Opponents to win, or secure loot and extract at EX."
 	}
-	return "目标：淘汰所有 Computer Opponents 即可获胜。"
+	return "目标：淘汰所有 Computer Opponents 即可获胜。也可搜刮物资前往 EX 安全撤离。"
 }
 
 func openingCountdownPanelText(nickname string, remaining time.Duration) string {

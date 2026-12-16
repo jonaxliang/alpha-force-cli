@@ -46,15 +46,14 @@ go run -buildvcs=false ./scripts/render_readme_screenshots.go
 
 ### Features
 
-- `Solo Mode`: play locally on a preset map against Computer Opponents.
-- `Online Room Mode`: the Host creates a LAN room; clients only send input while the Host runs authoritative simulation and broadcasts snapshots.
-- Semi-real-time fixed tick: matches keep advancing without turn confirmation.
+- `Solo Mode` & `Online Room Mode`: play offline or in a Host-authoritative LAN room on the 40x18 Zero Dam tactical extraction map (Admin, Substation, Sandbag Plaza, Vault, Barracks, and SE Extraction Helipad `EX`).
+- Tactical extraction & loot loop: loot Mandel Gold Bars (`$G`, ¥50k), Classified Intel (`◈I`, ¥25k), and enemy Dogtag Crates (`◆D`, ¥15k), then hold the `EX` Extraction Zone for 3 seconds to extract safely — or eliminate all Computer Opponents for a full-clear bonus.
+- Fluid tactical movement & operator abilities: `WASD` movement with diagonal wall-slide assist, `C`/`Tab` Aim Lock (tactical strafe without losing aim), `Shift+WASD` / `Z` 2-tile Tactical Dash (stamina-powered with motion trails), instant 8-way Arrow-key aiming, and `X` Recon Pulse radar sweep (reveals tagged enemies even through smoke).
 - Basic Rifle: 25 damage, 8 rounds, 0.4 second cooldown, 1.5 second reload.
-- Tactical items: picked-up Smoke Grenades and Medkits fill slots 1-5; press the matching number to use them, and full inventory blocks more pickups.
-- Multiple Computer Opponent types: aggressive, flanking, defensive, and cautious AI types use different decision preferences and pacing.
-- Lightweight Cover AI: Computer Opponents search for Half Cover, shoot, reload, reposition, and are affected by smoke line-of-sight blockers.
-- Tactical map HUD: shows walls, half cover, smoke, pickups, players, AI, bullet trails, event logs, and end-of-match results.
-- Local settings: saves nickname, default port, mouse input preference, and interface language.
+- Tactical gear (slots `1`-`5`): Medkits (`+M`), Smoke Grenades (`~S`, conceal untagged enemies and block shots), Armor Plates (`[A`, +50 armor), and Frag Grenades (`*F`, 3x3 blast damage).
+- Multiple Computer Opponent types: aggressive, flanking, defensive, and cautious AI types with Cover AI and doorway pathfinding.
+- Upgraded C4ISR tactical map & HUD: line-of-sight illumination shading, live laser sightline with target-lock crimson highlight, color-coded loot/gear tiers, HP/Armor/Stamina/Extraction bars, magazine pips, event logs, and settlement summary.
+- Local settings: saves nickname, default port, mouse input preference (hover aim, left-click fire, right-click dash), and interface language.
 
 ### Requirements
 
@@ -93,11 +92,15 @@ If your repository is a normal Git checkout, you can omit `-buildvcs=false`.
 
 | Action | Key |
 | --- | --- |
-| Move | `W` `A` `S` `D` |
-| Rotate aim direction | `Q` / `E` |
-| Fire | `Space` or `F` |
+| Move / Strafe | `W` `A` `S` `D` |
+| Tactical Dash (2 tiles) | `Shift+W/A/S/D` or `Z` (along aim) |
+| Toggle Aim Lock (Strafe mode) | `C` or `Tab` |
+| Instant 8-way aim | `↑` `↓` `←` `→` (rapid chord for diagonals) |
+| Rotate aim direction (45°) | `Q` / `E` |
+| Recon Pulse (Radar scan) | `X` |
+| Fire | `Space` or `F` (or Left Click when Mouse Input is on) |
 | Reload | `R` |
-| Use item | `1`-`5` |
+| Use tactical item | `1`-`5` |
 | Return to main menu / leave room | `Esc` |
 | Quit | `Ctrl+C` |
 
@@ -232,15 +235,14 @@ go run -buildvcs=false ./scripts/render_readme_screenshots.go
 
 ### 功能
 
-- `Solo Mode`：本地玩家进入预设地图，对抗 Computer Opponents。
-- `Online Room Mode`：Host 创建 LAN 房间，客户端只发送输入，Host 负责权威模拟和 snapshot 广播。
-- 半实时固定 tick：对局持续推进，不依赖回合确认。
+- `Solo Mode` 与 `Online Room Mode`：支持离线单人或 Host 权威局域网联机，作战地图为 40x18「零号大坝」（行政楼、变电站、沙袋广场、金库、兵营与东南 `EX` 撤离停机坪）。
+- 烽火地带搜打撤循环：搜刮曼德尔金砖（`$G` ¥50,000）、加密磁盘（`◈I` ¥25,000）与击杀掉落的干员铭牌箱（`◆D` ¥15,000），进入右下角 `EX` 撤离点坚守 3 秒即可带出资产安全撤离，也可全歼所有 Computer Opponents 获得清场奖励。
+- 流畅战术移动与干员技能：`WASD` 移动（支持斜向贴墙滑行）、`C`/`Tab` 瞄准锁定（战术平移不断枪线）、`Shift+WASD` 或 `Z` 战术冲刺（消耗体力突进 2 格并留残影）、方向键 `↑↓←→` 即时 8 向瞄准、`X` 侦察脉冲（雷达扫描并穿透烟雾标记敌人）。
 - Basic Rifle：25 damage、8 rounds、0.4 秒冷却、1.5 秒装弹。
-- 战术道具：拾取烟雾弹和急救包后进入 1-5 栏位，按数字键使用；栏位已满时不能继续拾取。
-- 多类型 Computer Opponent：突击、绕侧、守点、谨慎等 AI 类型拥有不同决策偏好和行动节奏。
-- 轻量 Cover AI：Computer Opponents 会寻找 Half Cover、射击、装弹、重新定位，并受烟雾视线阻断影响。
-- 战术地图 HUD：显示墙体、半掩体、烟雾、物资、玩家、AI、射击轨迹、事件日志和战后结算。
-- 本地设置：保存昵称、默认端口、鼠标输入偏好和界面语言。
+- 战术装备（1-5 栏位）：急救包（`+M`）、烟雾弹（`~S`，可隐蔽未标记敌人并阻断弹道）、防弹插板（`[A`，+50 护甲）、破片手雷（`*F`，投掷 3x3 范围爆破）。
+- 多类型 Computer Opponent：突击、绕侧、守点、谨慎等 AI 类型，支持掩体战术与建筑绕墙寻路。
+- 全新战术 C4ISR 地图与 HUD：实时视线光照阴影、激光瞄准线（锁定敌方自动变红）、物资稀有度配色、血量/护甲/体力/撤离进度条、弹匣格、事件日志和战后结算。
+- 本地设置：保存昵称、默认端口、鼠标输入偏好（悬停瞄准、左键开火、右键冲刺）和界面语言。
 
 ### 运行要求
 
@@ -279,11 +281,15 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 
 | 动作 | 按键 |
 | --- | --- |
-| 移动 | `W` `A` `S` `D` |
-| 旋转瞄准方向 | `Q` / `E` |
-| 开火 | `Space` 或 `F` |
+| 移动 / 战术平移 | `W` `A` `S` `D` |
+| 战术冲刺（突进 2 格） | `Shift+W/A/S/D` 或 `Z`（沿瞄准方向） |
+| 切换瞄准锁定（平移不转向） | `C` 或 `Tab` |
+| 即时 8 向瞄准 | `↑` `↓` `←` `→`（快速连按相邻方向键可斜向瞄准） |
+| 旋转瞄准方向（45°） | `Q` / `E` |
+| 侦察脉冲（雷达扫描） | `X` |
+| 开火 | `Space` 或 `F`（开启鼠标输入后支持左键开火） |
 | 装弹 | `R` |
-| 使用道具 | `1`-`5` |
+| 使用战术道具 | `1`-`5` |
 | 返回主菜单 / 离开房间 | `Esc` |
 | 退出 | `Ctrl+C` |
 

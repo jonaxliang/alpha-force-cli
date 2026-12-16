@@ -14,10 +14,13 @@ type CombatantSettlement struct {
 	DamageDealt  int    `json:"damage_dealt"`
 	DamageTaken  int    `json:"damage_taken"`
 	Eliminations int    `json:"eliminations"`
+	LootValue    int    `json:"loot_value,omitempty"`
+	Extracted    bool   `json:"extracted,omitempty"`
 }
 
 type MatchSettlement struct {
 	Outcome    Outcome               `json:"outcome"`
+	Extracted  bool                  `json:"extracted,omitempty"`
 	WinnerID   string                `json:"winner_id,omitempty"`
 	WinnerName string                `json:"winner_name,omitempty"`
 	Duration   time.Duration         `json:"duration,omitempty"`
@@ -32,10 +35,11 @@ func (m *Match) Settlement() MatchSettlement {
 		return MatchSettlement{}
 	}
 	settlement := MatchSettlement{
-		Outcome:  m.outcome,
-		Duration: m.elapsed,
-		Local:    settlementForCombatant(m.local, "Player"),
-		Events:   append([]string(nil), m.events...),
+		Outcome:   m.outcome,
+		Extracted: m.extracted,
+		Duration:  m.elapsed,
+		Local:     settlementForCombatant(m.local, "Player"),
+		Events:    append([]string(nil), m.events...),
 	}
 	if m.outcome == OutcomeVictory {
 		settlement.WinnerID = m.local.ID
@@ -57,6 +61,7 @@ func (m *OnlineMatch) Settlement() MatchSettlement {
 	}
 	settlement := MatchSettlement{
 		Outcome:    m.outcome,
+		Extracted:  m.extracted,
 		WinnerID:   m.winnerID,
 		WinnerName: m.winnerName,
 		Duration:   m.elapsed,
@@ -85,6 +90,8 @@ func settlementForCombatant(combatant Combatant, role string) CombatantSettlemen
 		DamageDealt:  combatant.DamageDealt,
 		DamageTaken:  combatant.DamageTaken,
 		Eliminations: combatant.Eliminations,
+		LootValue:    combatant.LootValue,
+		Extracted:    combatant.Extracted,
 	}
 	if role == "Computer Opponent" {
 		settlement.Behavior = combatant.AIPersonality.String()

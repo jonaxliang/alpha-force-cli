@@ -99,6 +99,41 @@ func pickedUpItemEvent(language i18n.Language, nickname string, kind ItemKind, s
 	return fmt.Sprintf("%s 拾取%s到栏位 %d。", nickname, itemName(language, kind), slot)
 }
 
+func pickedUpValuableEvent(language i18n.Language, nickname string, kind ItemKind, value int) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("%s secured %s (+¥%d).", nickname, itemName(language, kind), value)
+	}
+	return fmt.Sprintf("%s 搜刮%s（+¥%d）。", nickname, itemName(language, kind), value)
+}
+
+func reconPulseEvent(language i18n.Language, nickname string, tagged int) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("%s launched Recon Pulse (%d hostiles tagged).", nickname, tagged)
+	}
+	return fmt.Sprintf("%s 启动侦察脉冲，标记 %d 个敌方目标。", nickname, tagged)
+}
+
+func extractionStartedEvent(language i18n.Language, nickname string) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("%s entered Extraction Zone. Hold position...", nickname)
+	}
+	return fmt.Sprintf("%s 进入撤离点，开始读秒撤离...", nickname)
+}
+
+func extractionCancelledEvent(language i18n.Language, nickname string) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("%s left Extraction Zone. Extraction cancelled.", nickname)
+	}
+	return fmt.Sprintf("%s 离开撤离点，撤离中断。", nickname)
+}
+
+func extractedVictoryEvent(language i18n.Language, nickname string, lootValue int) string {
+	if language.IsEnglish() {
+		return fmt.Sprintf("Victory: %s extracted safely with ¥%d loot!", nickname, lootValue)
+	}
+	return fmt.Sprintf("成功撤离：%s 携带 ¥%d 战利品安全撤离！", nickname, lootValue)
+}
+
 func usedItemEvent(language i18n.Language, nickname string, kind ItemKind) string {
 	if language.IsEnglish() {
 		return fmt.Sprintf("%s used %s.", nickname, itemName(language, kind))

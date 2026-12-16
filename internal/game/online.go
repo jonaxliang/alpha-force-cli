@@ -20,43 +20,56 @@ type OnlineInput struct {
 	PlayerID string     `json:"player_id,omitempty"`
 	Move     *Direction `json:"move,omitempty"`
 	Aim      *Direction `json:"aim,omitempty"`
+	KeepAim  bool       `json:"keep_aim,omitempty"`
+	Dash     bool       `json:"dash,omitempty"`
+	Recon    bool       `json:"recon,omitempty"`
 	Fire     bool       `json:"fire,omitempty"`
 	Reload   bool       `json:"reload,omitempty"`
 	UseSlot  int        `json:"use_slot,omitempty"`
 }
 
 type OnlinePlayerSnapshot struct {
-	ID                string          `json:"id"`
-	Nickname          string          `json:"nickname"`
-	Position          Position        `json:"position"`
-	Aim               Direction       `json:"aim"`
-	Alive             bool            `json:"alive"`
-	Health            int             `json:"health"`
-	AmmoCurrent       int             `json:"ammo_current"`
-	AmmoMax           int             `json:"ammo_max"`
-	Reloading         bool            `json:"reloading,omitempty"`
-	ReloadRemaining   time.Duration   `json:"reload_remaining,omitempty"`
-	CooldownRemaining time.Duration   `json:"cooldown_remaining,omitempty"`
-	Eliminations      int             `json:"eliminations,omitempty"`
-	Inventory         []InventoryItem `json:"inventory,omitempty"`
-	IsHost            bool            `json:"is_host,omitempty"`
-	Disconnected      bool            `json:"disconnected,omitempty"`
+	ID                   string          `json:"id"`
+	Nickname             string          `json:"nickname"`
+	Position             Position        `json:"position"`
+	Aim                  Direction       `json:"aim"`
+	Alive                bool            `json:"alive"`
+	Health               int             `json:"health"`
+	Armor                int             `json:"armor,omitempty"`
+	Stamina              int             `json:"stamina,omitempty"`
+	LootValue            int             `json:"loot_value,omitempty"`
+	LootCount            int             `json:"loot_count,omitempty"`
+	AmmoCurrent          int             `json:"ammo_current"`
+	AmmoMax              int             `json:"ammo_max"`
+	Reloading            bool            `json:"reloading,omitempty"`
+	ReloadRemaining      time.Duration   `json:"reload_remaining,omitempty"`
+	CooldownRemaining    time.Duration   `json:"cooldown_remaining,omitempty"`
+	ReconCooldown        time.Duration   `json:"recon_cooldown,omitempty"`
+	ReconTaggedRemaining time.Duration   `json:"recon_tagged_remaining,omitempty"`
+	ExtractionProgress   time.Duration   `json:"extraction_progress,omitempty"`
+	Extracted            bool            `json:"extracted,omitempty"`
+	Eliminations         int             `json:"eliminations,omitempty"`
+	Inventory            []InventoryItem `json:"inventory,omitempty"`
+	IsHost               bool            `json:"is_host,omitempty"`
+	Disconnected         bool            `json:"disconnected,omitempty"`
 }
 
 type OnlineComputerSnapshot struct {
-	ID                string        `json:"id"`
-	Nickname          string        `json:"nickname"`
-	Behavior          string        `json:"behavior,omitempty"`
-	Position          Position      `json:"position"`
-	Aim               Direction     `json:"aim"`
-	Alive             bool          `json:"alive"`
-	Health            int           `json:"health"`
-	AmmoCurrent       int           `json:"ammo_current"`
-	AmmoMax           int           `json:"ammo_max"`
-	Reloading         bool          `json:"reloading,omitempty"`
-	ReloadRemaining   time.Duration `json:"reload_remaining,omitempty"`
-	CooldownRemaining time.Duration `json:"cooldown_remaining,omitempty"`
-	Eliminations      int           `json:"eliminations,omitempty"`
+	ID                   string        `json:"id"`
+	Nickname             string        `json:"nickname"`
+	Behavior             string        `json:"behavior,omitempty"`
+	Position             Position      `json:"position"`
+	Aim                  Direction     `json:"aim"`
+	Alive                bool          `json:"alive"`
+	Health               int           `json:"health"`
+	Armor                int           `json:"armor,omitempty"`
+	AmmoCurrent          int           `json:"ammo_current"`
+	AmmoMax              int           `json:"ammo_max"`
+	Reloading            bool          `json:"reloading,omitempty"`
+	ReloadRemaining      time.Duration `json:"reload_remaining,omitempty"`
+	CooldownRemaining    time.Duration `json:"cooldown_remaining,omitempty"`
+	ReconTaggedRemaining time.Duration `json:"recon_tagged_remaining,omitempty"`
+	Eliminations         int           `json:"eliminations,omitempty"`
 }
 
 type OnlineSnapshot struct {
@@ -65,10 +78,14 @@ type OnlineSnapshot struct {
 	Players                   []OnlinePlayerSnapshot   `json:"players"`
 	Computers                 []OnlineComputerSnapshot `json:"computers,omitempty"`
 	Tracers                   []Tracer                 `json:"tracers,omitempty"`
+	DashTrails                []DashTrail              `json:"dash_trails,omitempty"`
+	ReconPulses               []ReconPulse             `json:"recon_pulses,omitempty"`
+	Blasts                    []BlastEffect            `json:"blasts,omitempty"`
 	Events                    []string                 `json:"events,omitempty"`
 	GroundItems               []GroundItem             `json:"ground_items,omitempty"`
 	SmokeClouds               []SmokeCloud             `json:"smoke_clouds,omitempty"`
 	Outcome                   Outcome                  `json:"outcome,omitempty"`
+	Extracted                 bool                     `json:"extracted,omitempty"`
 	WinnerID                  string                   `json:"winner_id,omitempty"`
 	WinnerName                string                   `json:"winner_name,omitempty"`
 	Connection                string                   `json:"connection,omitempty"`
@@ -84,8 +101,12 @@ type OnlineMatch struct {
 	disconnected              map[string]bool
 	events                    []string
 	tracers                   []Tracer
+	dashTrails                []DashTrail
+	reconPulses               []ReconPulse
+	blasts                    []BlastEffect
 	language                  i18n.Language
 	outcome                   Outcome
+	extracted                 bool
 	winnerID                  string
 	winnerName                string
 	tick                      uint64
@@ -132,6 +153,7 @@ func NewOnlineMatchWithLanguage(arena Map, players []OnlinePlayer, language i18n
 			Position:    spawn,
 			Aim:         DirectionNorth,
 			Health:      StartingHealth,
+			Stamina:     MaxStamina,
 			Alive:       true,
 			AmmoCurrent: BasicRifleMagazineSize,
 			AmmoMax:     BasicRifleMagazineSize,
@@ -155,10 +177,13 @@ func (m *OnlineMatch) ApplyInput(input OnlineInput) {
 	if existing, ok := m.pending[input.PlayerID]; ok {
 		if input.Move == nil {
 			input.Move = existing.Move
+			input.KeepAim = input.KeepAim || existing.KeepAim
 		}
 		if input.Aim == nil {
 			input.Aim = existing.Aim
 		}
+		input.Dash = input.Dash || existing.Dash
+		input.Recon = input.Recon || existing.Recon
 		input.Fire = input.Fire || existing.Fire
 		input.Reload = input.Reload || existing.Reload
 		if input.UseSlot == 0 {
@@ -236,6 +261,7 @@ func (m *OnlineMatch) AddPlayer(player OnlinePlayer) error {
 		Position:    spawn,
 		Aim:         DirectionNorth,
 		Health:      StartingHealth,
+		Stamina:     MaxStamina,
 		Alive:       true,
 		AmmoCurrent: BasicRifleMagazineSize,
 		AmmoMax:     BasicRifleMagazineSize,
@@ -283,6 +309,9 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		delta = 0
 	}
 	m.advanceOnlineTracers(delta)
+	m.dashTrails = advanceDashTrails(m.dashTrails, delta)
+	m.reconPulses = advanceReconPulses(m.reconPulses, delta)
+	m.blasts = advanceBlasts(m.blasts, delta)
 	m.smokes = advanceSmokeClouds(m.smokes, delta)
 	if m.inOpeningCountdown() {
 		m.advanceOpeningCountdown(delta)
@@ -294,9 +323,11 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		m.elapsed += delta
 		for i := range m.players {
 			advanceWeaponTimers(&m.players[i], delta)
+			advanceTacticalTimers(&m.players[i], delta)
 		}
 		for i := range m.computers {
 			advanceWeaponTimers(&m.computers[i], delta)
+			advanceTacticalTimers(&m.computers[i], delta)
 			advanceComputerMovementTimer(&m.computers[i], delta)
 			advanceComputerFireTimer(&m.computers[i], delta)
 		}
@@ -310,18 +341,68 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 		if !ok {
 			continue
 		}
-		if input.Aim != nil {
+		if input.Aim != nil && !input.KeepAim {
 			player.Aim = *input.Aim
 		}
 		if input.Move != nil {
-			next := player.Position.Add(input.Move.Delta())
-			if m.arena.IsPassable(next) && !m.isOccupiedByOther(next, player.ID) {
+			if input.Dash && player.Stamina >= DashStaminaCost {
+				trail := make([]Position, 0, 2)
+				steps := 0
+				for s := 0; s < 2; s++ {
+					next, ok := m.resolveOnlineMoveTarget(player.Position, *input.Move, player.ID)
+					if !ok {
+						break
+					}
+					trail = append(trail, player.Position)
+					player.Position = next
+					steps++
+					_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
+				}
+				if steps > 0 {
+					player.Stamina -= DashStaminaCost
+					if player.Stamina < 0 {
+						player.Stamina = 0
+					}
+					m.dashTrails = append(m.dashTrails, DashTrail{
+						Cells:     trail,
+						Direction: *input.Move,
+						Remaining: DashTrailLifetime,
+					})
+				}
+			} else if next, ok := m.resolveOnlineMoveTarget(player.Position, *input.Move, player.ID); ok {
 				player.Position = next
 				_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
 			}
+		} else if input.Dash && player.Stamina >= DashStaminaCost {
+			trail := make([]Position, 0, 2)
+			steps := 0
+			for s := 0; s < 2; s++ {
+				next, ok := m.resolveOnlineMoveTarget(player.Position, player.Aim, player.ID)
+				if !ok {
+					break
+				}
+				trail = append(trail, player.Position)
+				player.Position = next
+				steps++
+				_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
+			}
+			if steps > 0 {
+				player.Stamina -= DashStaminaCost
+				if player.Stamina < 0 {
+					player.Stamina = 0
+				}
+				m.dashTrails = append(m.dashTrails, DashTrail{
+					Cells:     trail,
+					Direction: player.Aim,
+					Remaining: DashTrailLifetime,
+				})
+			}
+		}
+		if input.Recon && player.ReconCooldown <= 0 {
+			m.triggerOnlineRecon(player)
 		}
 		if input.UseSlot > 0 {
-			_ = useInventorySlot(m.language, player, input.UseSlot, &m.smokes, m.addEvent)
+			_ = useInventorySlot(m.language, m.arena, player, input.UseSlot, &m.smokes, &m.blasts, m.allOnlineCombatants(), &m.items, m.addEvent, m.updateOnlineOutcome)
 			_ = pickupItemAt(m.language, player, player.Position, &m.items, m.addEvent)
 		}
 		if input.Reload {
@@ -336,6 +417,7 @@ func (m *OnlineMatch) Tick(deltas ...time.Duration) OnlineSnapshot {
 	clear(m.pending)
 	if m.outcome == OutcomeActive {
 		m.runOnlineComputerOpponents()
+		m.advanceOnlineExtraction(delta)
 		m.updateOnlineOutcome()
 	}
 	m.tick++
@@ -349,39 +431,49 @@ func (m *OnlineMatch) Snapshot() OnlineSnapshot {
 	players := make([]OnlinePlayerSnapshot, len(m.players))
 	for i, player := range m.players {
 		players[i] = OnlinePlayerSnapshot{
-			ID:                player.ID,
-			Nickname:          player.Nickname,
-			Position:          player.Position,
-			Aim:               player.Aim,
-			Alive:             player.Alive,
-			Health:            player.Health,
-			AmmoCurrent:       player.AmmoCurrent,
-			AmmoMax:           player.AmmoMax,
-			Reloading:         player.Reloading,
-			ReloadRemaining:   player.ReloadRemaining,
-			CooldownRemaining: player.CooldownRemaining,
-			Eliminations:      player.Eliminations,
-			Inventory:         append([]InventoryItem(nil), player.Inventory...),
-			IsHost:            player.ID == "host",
-			Disconnected:      m.disconnected[player.ID],
+			ID:                   player.ID,
+			Nickname:             player.Nickname,
+			Position:             player.Position,
+			Aim:                  player.Aim,
+			Alive:                player.Alive,
+			Health:               player.Health,
+			Armor:                player.Armor,
+			Stamina:              player.Stamina,
+			LootValue:            player.LootValue,
+			LootCount:            player.LootCount,
+			AmmoCurrent:          player.AmmoCurrent,
+			AmmoMax:              player.AmmoMax,
+			Reloading:            player.Reloading,
+			ReloadRemaining:      player.ReloadRemaining,
+			CooldownRemaining:    player.CooldownRemaining,
+			ReconCooldown:        player.ReconCooldown,
+			ReconTaggedRemaining: player.ReconTaggedRemaining,
+			ExtractionProgress:   player.ExtractionProgress,
+			Extracted:            player.Extracted,
+			Eliminations:         player.Eliminations,
+			Inventory:            append([]InventoryItem(nil), player.Inventory...),
+			IsHost:               player.ID == "host",
+			Disconnected:         m.disconnected[player.ID],
 		}
 	}
 	computers := make([]OnlineComputerSnapshot, len(m.computers))
 	for i, computer := range m.computers {
 		computers[i] = OnlineComputerSnapshot{
-			ID:                computer.ID,
-			Nickname:          computer.Nickname,
-			Behavior:          computer.AIPersonality.String(),
-			Position:          computer.Position,
-			Aim:               computer.Aim,
-			Alive:             computer.Alive,
-			Health:            computer.Health,
-			AmmoCurrent:       computer.AmmoCurrent,
-			AmmoMax:           computer.AmmoMax,
-			Reloading:         computer.Reloading,
-			ReloadRemaining:   computer.ReloadRemaining,
-			CooldownRemaining: computer.CooldownRemaining,
-			Eliminations:      computer.Eliminations,
+			ID:                   computer.ID,
+			Nickname:             computer.Nickname,
+			Behavior:             computer.AIPersonality.String(),
+			Position:             computer.Position,
+			Aim:                  computer.Aim,
+			Alive:                computer.Alive,
+			Health:               computer.Health,
+			Armor:                computer.Armor,
+			AmmoCurrent:          computer.AmmoCurrent,
+			AmmoMax:              computer.AmmoMax,
+			Reloading:            computer.Reloading,
+			ReloadRemaining:      computer.ReloadRemaining,
+			CooldownRemaining:    computer.CooldownRemaining,
+			ReconTaggedRemaining: computer.ReconTaggedRemaining,
+			Eliminations:         computer.Eliminations,
 		}
 	}
 	snapshot := OnlineSnapshot{
@@ -390,10 +482,14 @@ func (m *OnlineMatch) Snapshot() OnlineSnapshot {
 		Players:                   players,
 		Computers:                 computers,
 		Tracers:                   cloneTracers(m.tracers),
+		DashTrails:                cloneDashTrails(m.dashTrails),
+		ReconPulses:               append([]ReconPulse(nil), m.reconPulses...),
+		Blasts:                    append([]BlastEffect(nil), m.blasts...),
 		Events:                    append([]string(nil), m.events...),
 		GroundItems:               append([]GroundItem(nil), m.items...),
 		SmokeClouds:               append([]SmokeCloud(nil), m.smokes...),
 		Outcome:                   m.outcome,
+		Extracted:                 m.extracted,
 		WinnerID:                  m.winnerID,
 		WinnerName:                m.winnerName,
 		Connection:                "Connected",
@@ -445,6 +541,7 @@ func (m *OnlineMatch) ensureComputerOpponents(occupied map[Position]bool) {
 			Position:          spawn,
 			Aim:               DirectionSouth,
 			Health:            StartingHealth,
+			Stamina:           MaxStamina,
 			Alive:             true,
 			AmmoCurrent:       BasicRifleMagazineSize,
 			AmmoMax:           BasicRifleMagazineSize,
@@ -509,11 +606,106 @@ func (m *OnlineMatch) fireOnlineCombatant(shooter *Combatant) ShotResult {
 		shooter,
 		m.traceOnlineShot,
 		m.onlineCombatantByID,
+		&m.items,
 		m.addEvent,
 		m.addOnlineTracer,
 		m.updateOnlineOutcome,
 		m.language,
 	)
+}
+
+func (m *OnlineMatch) allOnlineCombatants() []*Combatant {
+	all := make([]*Combatant, 0, len(m.players)+len(m.computers))
+	for i := range m.players {
+		all = append(all, &m.players[i])
+	}
+	for i := range m.computers {
+		all = append(all, &m.computers[i])
+	}
+	return all
+}
+
+func (m *OnlineMatch) resolveOnlineMoveTarget(origin Position, direction Direction, playerID string) (Position, bool) {
+	delta := direction.Delta()
+	next := origin.Add(delta)
+	if m.arena.IsPassable(next) && !m.isOccupiedByOther(next, playerID) {
+		return next, true
+	}
+	if delta.X != 0 && delta.Y != 0 {
+		slideX := Position{X: origin.X + delta.X, Y: origin.Y}
+		if m.arena.IsPassable(slideX) && !m.isOccupiedByOther(slideX, playerID) {
+			return slideX, true
+		}
+		slideY := Position{X: origin.X, Y: origin.Y + delta.Y}
+		if m.arena.IsPassable(slideY) && !m.isOccupiedByOther(slideY, playerID) {
+			return slideY, true
+		}
+	}
+	return origin, false
+}
+
+func (m *OnlineMatch) triggerOnlineRecon(player *Combatant) {
+	player.ReconCooldown = ReconCooldownDuration
+	m.reconPulses = append(m.reconPulses, ReconPulse{
+		Origin:    player.Position,
+		Radius:    1,
+		MaxRadius: ReconPulseMaxRadius,
+		Duration:  ReconPulseLifetime,
+		Remaining: ReconPulseLifetime,
+	})
+	tagged := 0
+	for i := range m.players {
+		if m.players[i].ID == player.ID || !m.players[i].Alive {
+			continue
+		}
+		if chebyshevDistance(player.Position, m.players[i].Position) <= ReconPulseMaxRadius {
+			m.players[i].ReconTaggedRemaining = ReconTagDuration
+			tagged++
+		}
+	}
+	for i := range m.computers {
+		if !m.computers[i].Alive {
+			continue
+		}
+		if chebyshevDistance(player.Position, m.computers[i].Position) <= ReconPulseMaxRadius {
+			m.computers[i].ReconTaggedRemaining = ReconTagDuration
+			tagged++
+		}
+	}
+	m.addEvent(reconPulseEvent(m.language, player.Nickname, tagged))
+}
+
+func (m *OnlineMatch) advanceOnlineExtraction(delta time.Duration) {
+	if m.outcome != OutcomeActive {
+		return
+	}
+	for i := range m.players {
+		player := &m.players[i]
+		if !player.Alive {
+			continue
+		}
+		if !m.arena.IsExtraction(player.Position) {
+			if player.ExtractionProgress > 0 {
+				player.ExtractionProgress = 0
+				m.addEvent(extractionCancelledEvent(m.language, player.Nickname))
+			}
+			continue
+		}
+		if player.ExtractionProgress == 0 {
+			m.addEvent(extractionStartedEvent(m.language, player.Nickname))
+		}
+		player.ExtractionProgress += delta
+		if player.ExtractionProgress >= ExtractionDuration {
+			player.ExtractionProgress = ExtractionDuration
+			player.Extracted = true
+			m.extracted = true
+			m.outcome = OutcomeVictory
+			m.winnerID = player.ID
+			m.winnerName = player.Nickname
+			m.addEvent(extractedVictoryEvent(m.language, player.Nickname, player.LootValue))
+			return
+		}
+	}
 }
 
 func (m *OnlineMatch) traceOnlineShot(shooterID string, start Position, direction Direction) shotTrace {

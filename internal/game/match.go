@@ -15,6 +15,11 @@ const (
 	MaxOnlinePlayers = 8
 
 	StartingHealth         = 100
+	MaxArmor               = 50
+	MaxStamina             = 100
+	DashStaminaCost        = 35
+	StaminaRegenPerSecond  = 20
+	FullClearLootBonus     = 20000
 	BasicRifleDamage       = 25
 	BasicRifleMagazineSize = 8
 )
@@ -23,6 +28,13 @@ const (
 	BasicRifleCooldown       = 400 * time.Millisecond
 	BasicRifleReloadTime     = 1500 * time.Millisecond
 	TracerLifetime           = 250 * time.Millisecond
+	DashTrailLifetime        = 250 * time.Millisecond
+	ReconCooldownDuration    = 8 * time.Second
+	ReconPulseLifetime       = 800 * time.Millisecond
+	ReconPulseMaxRadius      = 14
+	ReconTagDuration         = 4 * time.Second
+	ExtractionDuration       = 3 * time.Second
+	BlastLifetime            = 450 * time.Millisecond
 	OpeningCountdownDuration = 5 * time.Second
 )
 
@@ -37,6 +49,7 @@ const (
 	TileFloor Tile = iota
 	TileWall
 	TileHalfCover
+	TileExtraction
 )
 
 type Position struct {
@@ -67,26 +80,55 @@ type Map struct {
 }
 
 type Combatant struct {
-	ID                string
-	Nickname          string
-	Position          Position
-	Aim               Direction
-	Health            int
-	Alive             bool
-	Eliminations      int
-	ShotsFired        int
-	Hits              int
-	DamageDealt       int
-	DamageTaken       int
-	Inventory         []InventoryItem
-	AmmoCurrent       int
-	AmmoMax           int
-	Reloading         bool
-	ReloadRemaining   time.Duration
-	CooldownRemaining time.Duration
-	AIPersonality     ai.Personality
-	movementElapsed   time.Duration
-	fireElapsed       time.Duration
+	ID                   string
+	Nickname             string
+	Position             Position
+	Aim                  Direction
+	Health               int
+	Armor                int
+	Stamina              int
+	Alive                bool
+	Eliminations         int
+	ShotsFired           int
+	Hits                 int
+	DamageDealt          int
+	DamageTaken          int
+	LootValue            int
+	LootCount            int
+	Inventory            []InventoryItem
+	AmmoCurrent          int
+	AmmoMax              int
+	Reloading            bool
+	ReloadRemaining      time.Duration
+	CooldownRemaining    time.Duration
+	ReconCooldown        time.Duration
+	ReconTaggedRemaining time.Duration
+	ExtractionProgress   time.Duration
+	Extracted            bool
+	AIPersonality        ai.Personality
+	movementElapsed      time.Duration
+	fireElapsed          time.Duration
+	staminaCarry         time.Duration
+}
+
+type DashTrail struct {
+	Cells     []Position    `json:"cells"`
+	Direction Direction     `json:"direction"`
+	Remaining time.Duration `json:"remaining"`
+}
+
+type ReconPulse struct {
+	Origin    Position      `json:"origin"`
+	Radius    int           `json:"radius"`
+	MaxRadius int           `json:"max_radius"`
+	Duration  time.Duration `json:"duration"`
+	Remaining time.Duration `json:"remaining"`
+}
+
+type BlastEffect struct {
+	Center    Position      `json:"center"`
+	Radius    int           `json:"radius"`
+	Remaining time.Duration `json:"remaining"`
 }
 
 type Match struct {
@@ -95,8 +137,12 @@ type Match struct {
 	opponents                 []Combatant
 	events                    []string
 	tracers                   []Tracer
+	dashTrails                []DashTrail
+	reconPulses               []ReconPulse
+	blasts                    []BlastEffect
 	language                  i18n.Language
 	outcome                   Outcome
+	extracted                 bool
 	openingCountdownRemaining time.Duration
 	elapsed                   time.Duration
 	items                     []GroundItem
@@ -133,6 +179,7 @@ func NewMatchWithLanguage(arena Map, localNickname string, opponentCount int, la
 			Position:    arena.LocalSpawn,
 			Aim:         DirectionNorth,
 			Health:      StartingHealth,
+			Stamina:     MaxStamina,
 			Alive:       true,
 			AmmoCurrent: BasicRifleMagazineSize,
 			AmmoMax:     BasicRifleMagazineSize,
@@ -153,6 +200,7 @@ func NewMatchWithLanguage(arena Map, localNickname string, opponentCount int, la
 			Position:          spawn,
 			Aim:               DirectionSouth,
 			Health:            StartingHealth,
+			Stamina:           MaxStamina,
 			Alive:             true,
 			AmmoCurrent:       BasicRifleMagazineSize,
 			AmmoMax:           BasicRifleMagazineSize,
@@ -178,56 +226,166 @@ func computerPersonalityFor(index int) ai.Personality {
 	return cycle[index%len(cycle)]
 }
 
+// PresetMap returns the 40x18 Zero Dam tactical extraction arena:
+// West Admin compound, North Substation, East Barracks, Central sandbag plaza,
+// South Vault alcove, and Southeast Dam Extraction helipad (EEE).
 func PresetMap() Map {
 	rows := []string{
 		"########################################",
-		"#...............#......................#",
-		"#..+............#..............+.......#",
-		"#...............................#......#",
-		"#..........####.................#......#",
-		"#...............................#......#",
-		"#......+..................+............#",
-		"#....................#####.............#",
-		"#......................................#",
+		"#..........#..............#............#",
+		"#..+.......#...+....+.....#......+.....#",
+		"#..........#..............#............#",
+		"#.....+................+...............#",
+		"####...#####....####......#####...######",
 		"#...............+......................#",
+		"#....+....####........####.....+.......#",
 		"#......................................#",
-		"#.....######....................+......#",
+		"#.........+......++......+.............#",
 		"#......................................#",
-		"#.....................#................#",
-		"#..+..................#............+...#",
-		"#.....................#................#",
+		"#....####.......+.........####.........#",
+		"#....#.......................#....+....#",
+		"#....#...+.......###.........#.........#",
+		"#................#.#.............EEE...#",
+		"#..+......+......#.#.............EEE...#",
 		"#......................................#",
 		"########################################",
 	}
 	arena := mapFromRows(rows, Position{X: 3, Y: 3}, []Position{
-		{X: 34, Y: 3},
-		{X: 32, Y: 14},
+		{X: 32, Y: 3},
+		{X: 24, Y: 14},
+		{X: 18, Y: 3},
+		{X: 19, Y: 8},
+		{X: 35, Y: 8},
+		{X: 12, Y: 14},
+		{X: 28, Y: 6},
+		{X: 22, Y: 12},
+		{X: 31, Y: 11},
+		{X: 14, Y: 2},
+		{X: 36, Y: 3},
+		{X: 28, Y: 16},
 	})
 	arena.PlayerSpawns = []Position{
 		{X: 3, Y: 3},
 		{X: 5, Y: 3},
 		{X: 7, Y: 3},
 		{X: 9, Y: 3},
-		{X: 11, Y: 3},
-		{X: 13, Y: 3},
-		{X: 15, Y: 3},
-		{X: 17, Y: 3},
+		{X: 2, Y: 6},
+		{X: 5, Y: 8},
+		{X: 2, Y: 12},
+		{X: 2, Y: 16},
 	}
 	return arena
 }
 
 func (m *Match) MoveLocal(direction Direction) bool {
+	return m.MoveLocalWithAimLock(direction, false)
+}
+
+func (m *Match) MoveLocalWithAimLock(direction Direction, keepAim bool) bool {
 	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
 		return false
 	}
-	m.local.Aim = direction
-	next := m.local.Position.Add(direction.Delta())
-	if !m.arena.IsPassable(next) || m.isOccupied(next) {
+	if !keepAim {
+		m.local.Aim = direction
+	}
+	next, ok := m.resolveMoveTarget(m.local.Position, direction)
+	if !ok {
 		return false
 	}
 	m.local.Position = next
 	_ = m.PickupLocalItem()
 	return true
+}
+
+func (m *Match) DashLocal(direction Direction, keepAim bool) (int, bool) {
+	if m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
+		return 0, false
+	}
+	if !keepAim {
+		m.local.Aim = direction
+	}
+	if m.local.Stamina < DashStaminaCost {
+		if m.MoveLocalWithAimLock(direction, keepAim) {
+			return 1, false
+		}
+		return 0, false
+	}
+
+	trail := make([]Position, 0, 2)
+	steps := 0
+	for i := 0; i < 2; i++ {
+		next, ok := m.resolveMoveTarget(m.local.Position, direction)
+		if !ok {
+			break
+		}
+		trail = append(trail, m.local.Position)
+		m.local.Position = next
+		steps++
+		_ = m.PickupLocalItem()
+	}
+	if steps == 0 {
+		return 0, false
+	}
+	m.local.Stamina -= DashStaminaCost
+	if m.local.Stamina < 0 {
+		m.local.Stamina = 0
+	}
+	m.dashTrails = append(m.dashTrails, DashTrail{
+		Cells:     trail,
+		Direction: direction,
+		Remaining: DashTrailLifetime,
+	})
+	return steps, true
+}
+
+func (m *Match) TriggerLocalRecon() bool {
+	if m == nil || m.outcome != OutcomeActive || !m.local.Alive || m.inOpeningCountdown() {
+		return false
+	}
+	if m.local.ReconCooldown > 0 {
+		return false
+	}
+	m.local.ReconCooldown = ReconCooldownDuration
+	m.reconPulses = append(m.reconPulses, ReconPulse{
+		Origin:    m.local.Position,
+		Radius:    1,
+		MaxRadius: ReconPulseMaxRadius,
+		Duration:  ReconPulseLifetime,
+		Remaining: ReconPulseLifetime,
+	})
+	tagged := 0
+	for i := range m.opponents {
+		if !m.opponents[i].Alive {
+			continue
+		}
+		if chebyshevDistance(m.local.Position, m.opponents[i].Position) <= ReconPulseMaxRadius {
+			m.opponents[i].ReconTaggedRemaining = ReconTagDuration
+			tagged++
+		}
+	}
+	m.addEvent(reconPulseEvent(m.language, m.local.Nickname, tagged))
+	return true
+}
+
+func (m *Match) resolveMoveTarget(origin Position, direction Direction) (Position, bool) {
+	delta := direction.Delta()
+	next := origin.Add(delta)
+	if m.arena.IsPassable(next) && !m.isOccupied(next) {
+		return next, true
+	}
+	// Wall-slide assist for diagonal movement: if the diagonal cell is blocked,
+	// try sliding smoothly along one of its cardinal components.
+	if delta.X != 0 && delta.Y != 0 {
+		slideX := Position{X: origin.X + delta.X, Y: origin.Y}
+		if m.arena.IsPassable(slideX) && !m.isOccupied(slideX) {
+			return slideX, true
+		}
+		slideY := Position{X: origin.X, Y: origin.Y + delta.Y}
+		if m.arena.IsPassable(slideY) && !m.isOccupied(slideY) {
+			return slideY, true
+		}
+	}
+	return origin, false
 }
 
 func (m *Match) RotateLocalAim(steps int) {
@@ -295,6 +453,31 @@ func (m *Match) Events() []string {
 	return append([]string(nil), m.events...)
 }
 
+func (m *Match) DashTrails() []DashTrail {
+	if m == nil {
+		return nil
+	}
+	return cloneDashTrails(m.dashTrails)
+}
+
+func (m *Match) ReconPulses() []ReconPulse {
+	if m == nil {
+		return nil
+	}
+	return append([]ReconPulse(nil), m.reconPulses...)
+}
+
+func (m *Match) Blasts() []BlastEffect {
+	if m == nil {
+		return nil
+	}
+	return append([]BlastEffect(nil), m.blasts...)
+}
+
+func (m *Match) Extracted() bool {
+	return m != nil && m.extracted
+}
+
 func (m Map) TileAt(position Position) Tile {
 	if position.X < 0 || position.Y < 0 || position.X >= m.Width || position.Y >= m.Height {
 		return TileWall
@@ -307,7 +490,21 @@ func (m Map) TileAt(position Position) Tile {
 }
 
 func (m Map) IsPassable(position Position) bool {
-	return m.TileAt(position) == TileFloor
+	tile := m.TileAt(position)
+	return tile == TileFloor || tile == TileExtraction
+}
+
+func (m Map) IsExtraction(position Position) bool {
+	return m.TileAt(position) == TileExtraction
+}
+
+func (m Map) HasExtractionZone() bool {
+	for _, tile := range m.Tiles {
+		if tile == TileExtraction {
+			return true
+		}
+	}
+	return false
 }
 
 func (p Position) Add(delta Position) Position {
@@ -407,6 +604,8 @@ func mapFromRows(rows []string, localSpawn Position, opponentSpawns []Position) 
 				tiles = append(tiles, TileWall)
 			case '+':
 				tiles = append(tiles, TileHalfCover)
+			case 'E':
+				tiles = append(tiles, TileExtraction)
 			default:
 				tiles = append(tiles, TileFloor)
 			}
