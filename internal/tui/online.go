@@ -5,12 +5,12 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
-func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateOnline(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c":
 		m.closeOnline()
@@ -30,7 +30,7 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 	if m.onlineSnapshot != nil && m.onlineSnapshot.OpeningCountdownRemaining > 0 {
-		m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
+		m.status = ""
 		return m, nil
 	}
 
@@ -42,14 +42,6 @@ func (m Model) updateOnline(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
-	case "w":
-		m.sendOnlineMove(game.DirectionNorth, false)
-	case "a":
-		m.sendOnlineMove(game.DirectionWest, false)
-	case "s":
-		m.sendOnlineMove(game.DirectionSouth, false)
-	case "d":
-		m.sendOnlineMove(game.DirectionEast, false)
 	case "W":
 		m.sendOnlineMove(game.DirectionNorth, true)
 	case "A":
@@ -90,7 +82,7 @@ func (m Model) updateOnlineMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	mouse := tea.MouseEvent(msg)
+	mouse := msg.Mouse()
 	mapX, mapY, ok := m.mouseToMapCell(mouse, m.onlineSnapshot.Map)
 	if !ok {
 		return m, nil
@@ -104,12 +96,12 @@ func (m Model) updateOnlineMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		aimPtr = &dir
 	}
 
-	if mouse.Action == tea.MouseActionPress {
+	if _, clicked := msg.(tea.MouseClickMsg); clicked {
 		switch mouse.Button {
-		case tea.MouseButtonLeft:
+		case tea.MouseLeft:
 			m.sendOnlineInput(game.OnlineInput{Aim: aimPtr, Fire: true})
 			return m, nil
-		case tea.MouseButtonRight:
+		case tea.MouseRight:
 			dir := local.Aim
 			if aimPtr != nil {
 				dir = *aimPtr
@@ -189,7 +181,7 @@ func (m *Model) sendOnlineInput(input game.OnlineInput) {
 	input.PlayerID = m.onlineLocalID
 	if m.lobbyRole == lobbyRoleHost && m.host != nil {
 		m.host.SubmitInput(input)
-		m.status = m.tr("输入已提交到 Host 模拟。", "Input submitted to Host simulation.")
+		m.status = ""
 		return
 	}
 	if m.lobbyRole == lobbyRoleClient && m.client != nil {
@@ -197,7 +189,7 @@ func (m *Model) sendOnlineInput(input game.OnlineInput) {
 			m.status = m.tr("输入发送失败："+err.Error()+"。请检查连接状态。", "Failed to send input: "+err.Error()+". Check connection status.")
 			return
 		}
-		m.status = m.tr("输入已发送给 Host。", "Input sent to Host.")
+		m.status = ""
 		return
 	}
 	m.status = m.tr("Online 连接尚未就绪。", "Online connection is not ready.")
@@ -208,29 +200,19 @@ func (m Model) onlineView() string {
 		return m.tr("Online Room Mode\n\n正在等待 Host snapshot...", "Online Room Mode\n\nWaiting for Host snapshot...")
 	}
 
-	mapLines := renderOnlineMapForCellWidthLanguage(*m.onlineSnapshot, m.onlineLocalID, m.matchMapCellWidth(), m.english())
-	panelLines := m.renderOnlineStatusPanel()
-
-	var b strings.Builder
+	mapLines := renderOnlineMapForCellWidthLanguage(*m.onlineSnapshot, m.onlineLocalID, m.matchMapCellWidth(), m.english(), m.fx)
+	nickname := m.settings.Nickname
 	if local := m.localOnlinePlayer(); local != nil {
-		if banner := openingCountdownBannerForLanguage("Online", localIdentityTextForLanguage(local.Nickname, m.english()), m.onlineSnapshot.OpeningCountdownRemaining, m.english()); banner != "" {
-			b.WriteString(banner)
-			b.WriteByte('\n')
-		}
+		nickname = local.Nickname
 	}
-	b.WriteString(dashboardMapTitleStyle.Render(m.tr("MAP / 地图", "MAP")))
-	b.WriteString("  ")
-	b.WriteString(hudMutedStyle.Render(m.tr("Online Room Mode · 烽火地带", "Online Room Mode · Hazard Ops")))
-	b.WriteByte('\n')
-	writeMatchColumns(&b, mapLines, panelLines, m.onlineSnapshot.Map.Width, m.matchMapCellWidth())
-	return strings.TrimRight(b.String(), "\n")
+	return m.dashboard(mapLines, m.renderOnlineStatusPanel(), m.onlineSnapshot.Map.Width, "Online Room Mode", nickname, m.onlineSnapshot.OpeningCountdownRemaining)
 }
 
 func renderOnlineMap(snapshot game.OnlineSnapshot, localID string) []string {
-	return renderOnlineMapForCellWidthLanguage(snapshot, localID, tacticalCellWidth, false)
+	return renderOnlineMapForCellWidthLanguage(snapshot, localID, tacticalCellWidth, false, animation{})
 }
 
-func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID string, cellWidth int, english bool) []string {
+func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID string, cellWidth int, english bool, fx animation) []string {
 	arena := snapshot.Map
 	units := make([]tacticalUnit, 0, len(snapshot.Players)+len(snapshot.Computers))
 	localEliminated := false
@@ -274,6 +256,7 @@ func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID s
 	}
 
 	state := tacticalMapState{
+		FX:               fx,
 		Arena:            arena,
 		Tracers:          snapshot.Tracers,
 		DashTrails:       snapshot.DashTrails,
@@ -303,14 +286,13 @@ func renderOnlineMapForCellWidthLanguage(snapshot game.OnlineSnapshot, localID s
 			return renderTacticalMapState(state)
 		}
 	}
-	state.Overlay = openingCountdownMapTextForLanguage(snapshot.OpeningCountdownRemaining, english)
 	return renderTacticalMapState(state)
 }
 
 func (m Model) renderOnlineStatusPanel() []string {
 	snapshot := m.onlineSnapshot
 	local := m.localOnlinePlayer()
-	compact := m.useCompactMatchMap()
+
 	connection := snapshot.Connection
 	if connection == "" {
 		connection = "Connected"
@@ -327,75 +309,43 @@ func (m Model) renderOnlineStatusPanel() []string {
 	}
 	lines = append(lines,
 		m.tr("连接状态: ", "Connection: ")+connection,
-		fmt.Sprintf("Tick: %d  Players: %d/%d  AI: %d/%d", snapshot.Tick, len(snapshot.Players), game.MaxOnlinePlayers, onlineAliveComputers(snapshot.Computers), len(snapshot.Computers)),
-		fmt.Sprintf(m.tr("Surviving Players: %d  对局结果: %s", "Surviving Players: %d  Outcome: %s"), onlineAlivePlayers(snapshot.Players), snapshot.Outcome.String()),
+		fmt.Sprintf("Players: %d/%d  AI: %d/%d  %s %d", len(snapshot.Players), game.MaxOnlinePlayers, onlineAliveComputers(snapshot.Computers), len(snapshot.Computers), m.tr("存活:", "Alive:"), onlineAlivePlayers(snapshot.Players)),
 	)
 	if snapshot.WinnerName != "" {
 		lines = append(lines, hudWarnStyle.Render(m.tr("获胜者: ", "Winner: ")+snapshot.WinnerName))
 	}
 	if local != nil {
-		hpBar := renderMeterBar(local.Health, game.StartingHealth, 6, healthMeterStyle(local.Health, game.StartingHealth))
-		armorBar := renderMeterBar(local.Armor, game.MaxArmor, 4, meterArmorStyle)
-		localBadge := tacticalLocalStyle.Render(" " + filledDirectionGlyph(local.Aim) + " ")
-		localCoord := hudWarnStyle.Render(fmt.Sprintf("(%d,%d)", local.Position.X+1, local.Position.Y+1))
-		if compact {
-			lines = append(lines,
-				fmt.Sprintf("%s%s %s %s%d/%d %s%d%%", hudLabelStyle.Render("Local: "), local.Nickname, localCoord, m.tr("护甲:", "AP:"), local.Armor, game.MaxArmor, m.tr("体力:", "ST:"), local.Stamina),
-				fmt.Sprintf(m.tr("生命值: %d/%d %s  弹药: %d/%d", "Health: %d/%d %s  Ammo: %d/%d"), local.Health, game.StartingHealth, hpBar, local.AmmoCurrent, local.AmmoMax),
-			)
-		} else {
-			ammoPips := renderAmmoPips(local.AmmoCurrent, local.AmmoMax)
-			staminaBar := renderMeterBar(local.Stamina, game.MaxStamina, 5, meterStamStyle)
-			lines = append(lines,
-				"",
-				fmt.Sprintf("%s%s %s %s  %s %d/%d %s", hudLabelStyle.Render("Local: "), localBadge, local.Nickname, localCoord, m.tr("护甲:", "Armor:"), local.Armor, game.MaxArmor, armorBar),
-				fmt.Sprintf(m.tr("生命值: %d/%d %s  弹药: %d/%d %s", "Health: %d/%d %s  Ammo: %d/%d %s"), local.Health, game.StartingHealth, hpBar, local.AmmoCurrent, local.AmmoMax, ammoPips),
-				renderWeaponRig(local.Reloading, local.ReloadRemaining, local.CooldownRemaining, local.AmmoCurrent, local.AmmoMax, local.Aim, m.english()),
-				fmt.Sprintf("%s %s %d%%  %s  %s", m.tr("体力:", "Stam:"), staminaBar, local.Stamina, reconStatusText(local.ReconCooldown, m.english()), aimLockStatusText(m.aimLock, m.english())),
-				extractionStatusLine(local.ExtractionProgress, local.Extracted, local.LootValue, local.LootCount, snapshot.Map.HasExtractionZone(), false, m.english()),
-			)
-			lines = append(lines, "", dashboardAlertsTitleStyle.Render(m.tr("提醒 / 态势", "ALERTS")), m.tr("当前提示: ", "Status: ")+m.status)
+		p := game.Combatant{
+			Nickname:           local.Nickname,
+			Position:           local.Position,
+			Aim:                local.Aim,
+			Health:             local.Health,
+			Armor:              local.Armor,
+			Stamina:            local.Stamina,
+			AmmoCurrent:        local.AmmoCurrent,
+			AmmoMax:            local.AmmoMax,
+			Reloading:          local.Reloading,
+			ReloadRemaining:    local.ReloadRemaining,
+			CooldownRemaining:  local.CooldownRemaining,
+			ReconCooldown:      local.ReconCooldown,
+			ExtractionProgress: local.ExtractionProgress,
+			Extracted:          local.Extracted,
+			LootCount:          local.LootCount,
+			LootValue:          local.LootValue,
+			Inventory:          local.Inventory,
+			Eliminations:       local.Eliminations,
 		}
-		if snapshot.OpeningCountdownRemaining > 0 {
-			lines = append(lines, hudWarnStyle.Render(openingCountdownPanelTextForLanguage(local.Nickname, snapshot.OpeningCountdownRemaining, m.english())))
-		}
+		lines = append(lines, m.playerHUD(p, snapshot.Map.HasExtractionZone())...)
 		if !local.Alive {
 			lines = append(lines, hudBadStyle.Render(m.tr("你已被淘汰，等待本局结束。按 Esc 离开房间，按 Ctrl+C 退出。", "You have been eliminated. Wait for the match to end. Press Esc to leave, Ctrl+C to quit.")))
 		}
 		if alert := localDamageAlert(local.Nickname, local.Health, snapshot.Events); alert != "" {
 			lines = append(lines, hudBadStyle.Render(alert))
 		}
-		reload := weaponReloadLine(local.Reloading, local.ReloadRemaining, local.CooldownRemaining, m.english())
-		if compact {
-			lines = append(lines,
-				fmt.Sprintf(m.tr("%s  Aim: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), reload, local.Aim.String(), local.Eliminations),
-				extractionStatusLine(local.ExtractionProgress, local.Extracted, local.LootValue, local.LootCount, snapshot.Map.HasExtractionZone(), true, m.english())+"  "+aimLockStatusText(m.aimLock, m.english()),
-				m.tr("道具栏: ", "Inventory: ")+inventorySummaryForLanguage(local.Inventory, m.english()),
-			)
-		} else {
-			lines = append(lines,
-				fmt.Sprintf(m.tr("%s  Aim: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), reload, local.Aim.String(), local.Eliminations),
-				m.tr("道具栏: ", "Inventory: ")+inventorySummaryForLanguage(local.Inventory, m.english()),
-			)
-		}
 	}
-	unitLegend := styledOnlineUnitLegend(m.english(), m.matchMapCellWidth())
-	tileLegend := m.tr("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰", "█ Wall | ▰ Half Cover | × trail | !! hit | K! kill | ## blocked | × down")
-	itemLegend := styledItemLegend(m.english(), m.matchMapCellWidth())
-	if m.matchMapCellWidth() != tacticalCellWidth {
-		tileLegend = m.tr("█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰", "█wall ▰cover ×trail !!hit K!kill ##block ×down")
-	}
-	if !compact {
-		lines = append(lines, "")
-	}
-	lines = append(lines,
-		hudLabelStyle.Render("Players: ")+onlinePlayerSummary(snapshot.Players, m.onlineLocalID),
-		fmt.Sprintf("AI: %d/%d  %s", onlineAliveComputers(snapshot.Computers), len(snapshot.Computers), onlineComputerSummary(snapshot.Computers)),
-		unitLegend,
-		hudMutedStyle.Render(tileLegend),
-	)
-	if itemLegend != "" {
-		lines = append(lines, itemLegend)
+	lines = append(lines, onlinePlayerSummary(snapshot.Players, m.onlineLocalID), onlineComputerSummary(snapshot.Computers))
+	if snapshot.Outcome == game.OutcomeActive {
+		lines = append(lines, m.legend()...)
 	}
 	if snapshot.Settlement != nil {
 		lines = append(lines, settlementLinesForLanguage(*snapshot.Settlement, m.onlineLocalID, m.english())...)
@@ -403,22 +353,7 @@ func (m Model) renderOnlineStatusPanel() []string {
 	if snapshot.Outcome != game.OutcomeActive {
 		lines = append(lines, "", m.onlineRestartActionLine())
 	}
-	if !compact {
-		lines = append(lines, "")
-	}
-	lines = append(lines,
-		dashboardCombatTitleStyle.Render(m.tr("COMBAT / 战斗反馈", "COMBAT"))+"  "+onlineCombatSummaryForLanguage(snapshot.Events, local, m.english()),
-		dashboardEventsTitleStyle.Render(m.tr("EVENTS / 事件日志", "EVENTS")),
-	)
-
-	for i := 0; i < 4; i++ {
-		line := ""
-		if i < len(snapshot.Events) {
-			line += styleEvent(snapshot.Events[i])
-		}
-		lines = append(lines, line)
-	}
-	return lines
+	return append(lines, m.eventHUD(snapshot.Events, onlineCombatSummaryForLanguage(snapshot.Events, local, m.english()))...)
 }
 
 func (m Model) onlineRestartActionLine() string {

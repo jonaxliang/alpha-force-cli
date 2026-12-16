@@ -92,6 +92,7 @@ If your repository is a normal Git checkout, you can omit `-buildvcs=false`.
 
 | Action | Key |
 | --- | --- |
+| Toggle 8-bit sound effects (saved locally) | `M` during a match |
 | Move / Strafe | `W` `A` `S` `D` |
 | Tactical Dash (2 tiles) | `Shift+W/A/S/D` or `Z` (along aim) |
 | Toggle Aim Lock (Strafe mode) | `C` or `Tab` |
@@ -104,11 +105,15 @@ If your repository is a normal Git checkout, you can omit `-buildvcs=false`.
 | Return to main menu / leave room | `Esc` |
 | Quit | `Ctrl+C` |
 
+Hold WASD in terminals that report key releases (such as Kitty). Other terminals use system key repeat, so the initial delay can vary. Combat effects animate at up to 30 FPS independently of the simulation. Online movement still follows Host snapshots.
+
+Sound is on by default. Disable it before a match in Settings → 8-bit Sound. macOS and Windows use native audio. Linux needs `aplay` from `alsa-utils` on the machine running the game. Missing audio output does not block play.
+
 ### Solo Mode
 
 1. Start the app.
 2. Select `Solo Mode`.
-3. During the opening countdown, confirm your `▲` marker and enemy `☠` positions.
+3. During the five-second countdown, look for the yellow `▲` between the arrows. You can move and fire when the banner turns green and says `GO!`.
 4. Use movement, aiming, firing, and reloading to eliminate all Computer Opponents.
 
 Win condition: the local Player eliminates all Computer Opponents. Loss condition: the local Player is eliminated.
@@ -154,6 +159,7 @@ Local settings are saved under the operating system user config directory at `Al
 - Default Port
 - Mouse Input
 - Language
+- Sound (`muted`)
 
 Default project values are defined in `internal/config/defaults.yaml` and embedded into the binary at build time.
 
@@ -183,6 +189,7 @@ Project structure:
 | `internal/game` | Map, movement, combat, win/loss resolution, and snapshots |
 | `internal/ai` | Computer Opponent Cover AI |
 | `internal/lan` | LAN host/client protocol, Lobby, and snapshot broadcast |
+| `internal/sound` | 8-bit PCM synthesis and playback |
 | `internal/tui` | Bubble Tea model, input, menus, HUD, and map rendering |
 | `docs/verification` | Automated acceptance and manual verification checklists |
 
@@ -281,6 +288,7 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 
 | 动作 | 按键 |
 | --- | --- |
+| 切换 8-bit 音效（自动保存） | 对局中按 `M` |
 | 移动 / 战术平移 | `W` `A` `S` `D` |
 | 战术冲刺（突进 2 格） | `Shift+W/A/S/D` 或 `Z`（沿瞄准方向） |
 | 切换瞄准锁定（平移不转向） | `C` 或 `Tab` |
@@ -293,11 +301,15 @@ go build -buildvcs=false -o bin/alpha-force ./cmd/alpha-force
 | 返回主菜单 / 离开房间 | `Esc` |
 | 退出 | `Ctrl+C` |
 
+在 Kitty 等支持松键事件的终端中，按住 WASD 可连续移动，松开即停。其他终端依赖系统按键重复，起步可能有短暂停顿。战斗特效按最高 30 FPS 独立刷新，联机位置仍以 Host 快照为准。
+
+音效默认开启，可在「本地设置 → 8-bit 音效」提前关闭。macOS 和 Windows 使用系统音频，Linux 需要在运行游戏的机器上安装 `alsa-utils` 提供的 `aplay`。没有可用音频输出时仍可正常游戏。
+
 ### Solo Mode
 
 1. 启动应用。
 2. 选择 `Solo Mode`。
-3. 在开场倒计时中确认自己的 `▲` 标识和敌方 `☠` 位置。
+3. 开场 5 秒内只能观察。找到箭头指向的黄色 `▲`，绿色「行动开始」亮起后即可移动和开火。
 4. 使用移动、瞄准、开火和装弹操作淘汰所有 Computer Opponents。
 
 胜利条件：本地 Player 淘汰所有 Computer Opponents。失败条件：本地 Player 被淘汰。
@@ -343,6 +355,7 @@ Host 选择 `Create Room` 后，把界面显示的局域网 IPv4 和端口发给
 - Default Port
 - Mouse Input
 - Language
+- 音效静音状态（`muted`）
 
 项目默认值定义在 `internal/config/defaults.yaml`，构建时会嵌入二进制。
 
@@ -372,6 +385,7 @@ go vet ./...
 | `internal/game` | 地图、移动、战斗、胜负和 snapshot |
 | `internal/ai` | Computer Opponent Cover AI |
 | `internal/lan` | LAN host/client 协议、Lobby 和 snapshot 广播 |
+| `internal/sound` | 8-bit PCM 合成与播放 |
 | `internal/tui` | Bubble Tea 模型、输入、菜单、HUD 和地图渲染 |
 | `docs/verification` | 自动化验收和手动验收清单 |
 

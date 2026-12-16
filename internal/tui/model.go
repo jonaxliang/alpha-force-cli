@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/config"
 	"github.com/jonaxliang/alpha-force-cli/internal/game"
@@ -105,9 +105,6 @@ var (
 	dashboardPlayerTitleStyle = lipgloss.NewStyle().
 					Foreground(lipgloss.Color("#22D3EE")).
 					Bold(true)
-	dashboardAlertsTitleStyle = lipgloss.NewStyle().
-					Foreground(lipgloss.Color("#FACC15")).
-					Bold(true)
 	dashboardCombatTitleStyle = lipgloss.NewStyle().
 					Foreground(lipgloss.Color("#FB923C")).
 					Bold(true)
@@ -169,27 +166,27 @@ type Model struct {
 	appConfig config.AppConfig
 	warnings  []string
 
-	screen              screen
-	menuCursor          int
-	settingsCursor      int
-	status              string
-	input               textinput.Model
-	match               *game.Match
-	host                *lan.Host
-	client              *lan.Client
-	lobby               lan.LobbyState
-	lobbyRole           string
-	lobbyGeneration     int
-	hostLANIPv4         string
-	joinHost            string
-	onlineSnapshot      *game.OnlineSnapshot
-	onlineLocalID       string
-	countdownBellSecond int
-	aimLock             bool
-	lastMoveDir         game.Direction
-	hasLastMoveDir      bool
-	lastAimArrow        game.Direction
-	lastAimArrowAt      time.Time
+	screen          screen
+	menuCursor      int
+	settingsCursor  int
+	status          string
+	input           textinput.Model
+	match           *game.Match
+	host            *lan.Host
+	client          *lan.Client
+	lobby           lan.LobbyState
+	lobbyRole       string
+	lobbyGeneration int
+	hostLANIPv4     string
+	joinHost        string
+	onlineSnapshot  *game.OnlineSnapshot
+	onlineLocalID   string
+	runtimeState
+	aimLock        bool
+	lastMoveDir    game.Direction
+	hasLastMoveDir bool
+	lastAimArrow   game.Direction
+	lastAimArrowAt time.Time
 
 	width  int
 	height int
@@ -221,39 +218,44 @@ func NewModelWithConfig(settings config.Settings, warnings []string, appConfig c
 	}
 
 	return Model{
-		settings:            settings,
-		appConfig:           appConfig,
-		warnings:            warnings,
-		screen:              screen,
-		status:              status,
-		input:               input,
-		countdownBellSecond: -1,
+		settings:  settings,
+		appConfig: appConfig,
+		warnings:  warnings,
+		screen:    screen,
+		status:    status,
+		input:     input,
 	}
 }
 
 func configureTextInput(input *textinput.Model, limit int) {
 	input.Prompt = "> "
 	input.CharLimit = limit
-	input.TextStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8FAFC")).Bold(true)
-	input.PromptStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#86EFAC")).Bold(true)
-	input.PlaceholderStyle = lipgloss.NewStyle().Foreground(lipgloss.Color("#94A3B8"))
-	input.Cursor.Style = lipgloss.NewStyle().Foreground(lipgloss.Color("#020617")).Background(lipgloss.Color("#FACC15"))
-	input.Cursor.TextStyle = input.TextStyle
-	input.SetCursorMode(textinput.CursorStatic)
+	styles := input.Styles()
+	styles.Focused.Text = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8FAFC")).Bold(true)
+	styles.Focused.Prompt = lipgloss.NewStyle().Foreground(lipgloss.Color("#86EFAC")).Bold(true)
+	styles.Cursor.Color = lipgloss.Color("#FACC15")
+	styles.Cursor.Blink = false
+	input.SetStyles(styles)
 }
 
-func (m Model) Init() tea.Cmd {
+func (m Model) Init() tea.Cmd { return nil }
+
+func (m Model) View() tea.View {
+	v := tea.NewView(m.render())
+	v.AltScreen = true
+	v.ReportFocus = true
+	v.KeyboardEnhancements.ReportEventTypes = true
 	if m.settings.MouseInput {
-		return tea.EnableMouseCellMotion
+		v.MouseMode = tea.MouseModeAllMotion
 	}
-	return nil
+	return v
 }
 
 func appHeaderTitle() string {
 	return appLogoStyle.Render(appLogo) + " " + appHeaderStyle.Render("ALPHA FORCE")
 }
 
-func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
@@ -329,10 +331,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.onlineLocalID = "host"
 			}
 			m.screen = screenOnline
-			m.status = m.tr("Online 对局运行中，正在渲染 Host snapshot。", "Online match running. Rendering Host snapshot.")
-			if msg.event.Snapshot.OpeningCountdownRemaining > 0 {
-				m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
-			}
+			m.status = ""
 		} else if m.lobbyRole == lobbyRoleHost {
 			if m.lobby.Started {
 				m.status = m.tr("对局已开始，正在等待 Host snapshot。", "Match started. Waiting for Host snapshot.")
@@ -346,18 +345,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.status = m.tr("Lobby 已更新，正在等待 Host Player 开始。", "Lobby updated. Waiting for Host Player to start.")
 			}
 		}
-		cmd := m.pollActiveLobby()
-		if msg.event.Snapshot != nil {
-			cmd = tea.Batch(cmd, m.openingCountdownBell(msg.event.Snapshot.OpeningCountdownRemaining))
-		}
-		return m, cmd
+		return m, m.pollActiveLobby()
 	case lobbyClosedMsg:
 		if (m.screen == screenLobby || m.screen == screenOnline) && msg.generation == m.lobbyGeneration {
 			m.screen = screenMenu
 			m.status = m.tr("Online 房间已关闭。", "Online room closed.")
 		}
 		return m, nil
-	case tea.KeyMsg:
+	case tea.PasteMsg:
+		switch m.screen {
+		case screenFirstRunNickname, screenEditNickname, screenEditPort, screenJoinHost, screenJoinPort:
+			var cmd tea.Cmd
+			m.input, cmd = m.input.Update(msg)
+			return m, cmd
+		}
+		return m, nil
+	case tea.KeyPressMsg:
 		if m.isTooSmall() {
 			switch msg.String() {
 			case "ctrl+c", "q":
@@ -384,7 +387,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	case soloTickMsg:
-		if m.screen != screenSolo || m.match == nil {
+		if m.screen != screenSolo || m.match == nil || msg.match != m.match {
 			return m, nil
 		}
 		m.match.Tick(m.soloTickInterval())
@@ -392,10 +395,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = soloOutcomeStatus(m.match.Outcome())
 			return m, nil
 		}
-		if m.match.OpeningCountdownRemaining() > 0 {
-			m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
-		}
-		return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
+
+		return m, m.soloTickCmd()
 	case tea.MouseMsg:
 		if !m.isTooSmall() && m.settings.MouseInput {
 			if m.screen == screenSolo {
@@ -425,7 +426,7 @@ func (m Model) hostDisconnectedStatus() string {
 	return m.tr("Host 在对局开始前断开连接。Lobby 已关闭；按 Esc 返回主菜单。", "Host disconnected before the match started. The Lobby is closed; press Esc to return to the main menu.")
 }
 
-func (m Model) View() string {
+func (m Model) render() string {
 	if m.isTooSmall() {
 		return m.resizeView()
 	}
@@ -455,57 +456,10 @@ func (m Model) View() string {
 		return m.panelView(m.lobbyView())
 	}
 
-	var b strings.Builder
-	b.WriteString(appHeaderTitle())
-	b.WriteByte('\n')
-	b.WriteString(menuSubtitleStyle.Render(m.tr("战术地图 / 半实时 PvPvE", "Tactical map / semi-real-time PvPvE")))
-	b.WriteString("\n\n")
-
-	if len(m.warnings) > 0 {
-		for _, warning := range m.warnings {
-			b.WriteString("! ")
-			b.WriteString(warning)
-			b.WriteByte('\n')
-		}
-		b.WriteByte('\n')
-	}
-
-	switch m.screen {
-	case screenSolo:
-		b.WriteString(m.soloView())
-	case screenOnline:
-		b.WriteString(m.onlineView())
-	}
-
-	b.WriteString("\n\n")
-	b.WriteString(m.status)
-	b.WriteString("\n\n")
 	if m.screen == screenSolo {
-		b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")))
-		b.WriteString("  ")
-		if m.useCompactMatchMap() {
-			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动 Shift冲刺 C锁瞄 ↑↓←→/QE瞄准 X侦察 Space/F开火 R装弹 1-5道具 Esc", "WASD move Shift dash C lock Arrows/QE aim X recon Space/F fire R reload 1-5 Esc")))
-		} else {
-			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Shift+WASD/Z 冲刺  C/Tab 锁瞄  ↑↓←→/QE 瞄准  X 侦察  Space/F 开火  R 装弹  1-5 道具  Esc 返回", "WASD move  Shift+WASD/Z dash  C/Tab aim-lock  Arrows/QE aim  X recon  Space/F fire  R reload  1-5 item  Esc menu")))
-		}
-	} else if m.screen == screenOnline {
-		b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")))
-		b.WriteString("  ")
-		if m.useCompactMatchMap() {
-			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动 Shift冲刺 C锁瞄 ↑↓←→/QE瞄准 X侦察 Space/F fire R reload 1-5道具 Esc", "WASD move Shift dash C lock Arrows/QE aim X recon Space/F fire R reload 1-5 Esc")))
-		} else {
-			b.WriteString(hudGoodStyle.Render(m.tr("WASD 移动  Shift+WASD/Z 冲刺  C/Tab 锁瞄  ↑↓←→/QE 瞄准  X 侦察  Space/F fire  R reload  1-5 道具  Esc 离开", "WASD move  Shift+WASD/Z dash  C/Tab aim-lock  Arrows/QE aim  X recon  Space/F fire  R reload  1-5 item  Esc leave")))
-		}
-	} else if m.screen == screenLobby {
-		b.WriteString(m.tr("操作：Host 按 Enter 或 S 开始，Esc 返回主菜单，Ctrl+C 退出。", "Controls: Host presses Enter or S to start, Esc returns to main menu, Ctrl+C quits."))
-	} else {
-		b.WriteString(m.tr("操作：↑/↓ 或 j/k 移动选择，Enter 确认，Esc 返回，Q 退出。", "Controls: ↑/↓ or j/k to choose, Enter confirms, Esc goes back, Q quits."))
+		return m.soloView()
 	}
-	view := b.String()
-	if m.screen == screenSolo || m.screen == screenOnline {
-		return centerBlock(view, m.width)
-	}
-	return view
+	return m.onlineView()
 }
 
 func (m Model) panelView(body string) string {
@@ -579,35 +533,18 @@ func (m Model) matchViewLeftPadding(arenaWidth int) int {
 	if m.width <= 0 || arenaWidth <= 0 {
 		return 0
 	}
-	mapWidth := tacticalMapGridOffsetX + arenaWidth*m.matchMapCellWidth()
-	var panelLines []string
-	switch m.screen {
-	case screenSolo:
-		panelLines = m.renderStatusPanel()
-	case screenOnline:
-		panelLines = m.renderOnlineStatusPanel()
-	default:
-		return 0
-	}
-	panelWidth := 0
-	for _, line := range panelLines {
-		if w := lipgloss.Width(line); w > panelWidth {
-			panelWidth = w
-		}
-	}
-	blockWidth := mapWidth + lipgloss.Width("  │  ") + panelWidth
-	if blockWidth >= m.width {
-		return 0
-	}
-	return (m.width - blockWidth) / 2
+	return (m.width - m.dashboardWidth(arenaWidth)) / 2
 }
 
-func (m Model) mouseToMapCell(mouse tea.MouseEvent, arena game.Map) (int, int, bool) {
+func (m Model) mouseToMapCell(mouse tea.Mouse, arena game.Map) (int, int, bool) {
 	if arena.Width <= 0 || arena.Height <= 0 {
 		return 0, 0, false
 	}
 	originX := mapOriginX + m.matchViewLeftPadding(arena.Width)
-	mapY := mouse.Y - m.soloMapOriginY() - tacticalMapGridOffsetY
+	mapY := mouse.Y - (2 + len(m.warnings)) - tacticalMapGridOffsetY
+	if mouse.X < originX+tacticalMapGridOffsetX {
+		return 0, 0, false
+	}
 	mapX := (mouse.X - originX - tacticalMapGridOffsetX) / m.matchMapCellWidth()
 	if mapX < 0 || mapY < 0 || mapX >= arena.Width || mapY >= arena.Height {
 		return 0, 0, false
@@ -632,7 +569,7 @@ func (m *Model) snapAimArrow(arrowDir game.Direction) game.Direction {
 }
 
 func (m Model) useCompactMatchMap() bool {
-	return m.width > 0 && m.width <= m.appConfig.TUI.MinWidth
+	return m.width > 0 && m.width < 140
 }
 
 func (m Model) matchMapCellWidth() int {
@@ -645,7 +582,7 @@ func (m Model) matchMapCellWidth() int {
 	return tacticalCellWidth
 }
 
-func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateMenu(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "q":
 		return m, tea.Quit
@@ -660,8 +597,8 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.hasLastMoveDir = false
 			m.lastAimArrowAt = time.Time{}
 			m.screen = screenSolo
-			m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
-			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
+			m.status = ""
+			return m, m.soloTickCmd()
 		case "Create Room":
 			m.status = fmt.Sprintf(m.tr("正在端口 %d 创建房间...", "Creating room on port %d..."), m.settings.DefaultPort)
 			return m, startHostCmd(m.settings.DefaultPort, m.settings.Nickname, m.language())
@@ -677,7 +614,7 @@ func (m Model) updateMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSettings(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "q":
 		return m, tea.Quit
@@ -698,10 +635,10 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.settings.MouseInput = !m.settings.MouseInput
 			if m.settings.MouseInput {
 				m.status = m.tr("鼠标输入已开启，正在保存。", "Mouse input preference enabled. Saving.")
-				return m, tea.Batch(tea.EnableMouseCellMotion, saveSettings(m.settings))
+				return m, saveSettings(m.settings)
 			}
 			m.status = m.tr("鼠标输入已关闭，正在保存。", "Mouse input preference disabled. Saving.")
-			return m, tea.Batch(tea.DisableMouse, saveSettings(m.settings))
+			return m, saveSettings(m.settings)
 		case "Language":
 			m.settings.Language = m.settings.Language.Toggle()
 			if m.settings.Language.IsEnglish() {
@@ -710,16 +647,17 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.status = "语言已切换为中文，正在保存。"
 			}
 			return m, saveSettings(m.settings)
+		case "Sound":
+			if !msg.IsRepeat {
+				cmd := m.toggleSound()
+				return m, cmd
+			}
 		case "Reset Settings":
-			disableMouse := m.settings.MouseInput
 			m.settings = config.DefaultSettings()
 			m.settings.SetupComplete = false
 			m.settingsCursor = 0
 			m.startEditor(screenFirstRunNickname, m.settings.Nickname, 32)
 			m.status = "配置已重置，请重新确认本机玩家昵称。"
-			if disableMouse {
-				return m, tea.Batch(tea.DisableMouse, saveSettings(m.settings))
-			}
 			return m, saveSettings(m.settings)
 		case "Back":
 			m.screen = screenMenu
@@ -729,7 +667,7 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-func (m Model) updateEditor(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateEditor(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c":
 		return m, tea.Quit
@@ -873,6 +811,7 @@ func (m Model) settingsView() string {
 		m.tr("鼠标输入: ", "Mouse Input: ") + m.onOff(m.settings.MouseInput),
 		m.tr("重置配置", "Reset Settings"),
 		m.tr("语言: ", "Language: ") + m.language().DisplayName(),
+		m.tr("8-bit 音效: ", "8-bit Sound: ") + m.onOff(!m.settings.Muted),
 		m.tr("返回", "Back"),
 	}
 
@@ -936,7 +875,7 @@ func menuItems() []string {
 }
 
 func settingsItems() []string {
-	return []string{"Nickname", "Default Port", "Mouse Input", "Reset Settings", "Language", "Back"}
+	return []string{"Nickname", "Default Port", "Mouse Input", "Reset Settings", "Language", "Sound", "Back"}
 }
 
 func padMenuLabel(label string) string {

@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/config"
@@ -23,7 +23,7 @@ func TestMenuViewShowsRequiredEntries(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	for _, entry := range []string{"ALPHA FORCE", "战术终端", "主菜单", "单人模式", "创建房间", "加入房间", "本地设置", "当前玩家", "↑/↓ 或 j/k 选择"} {
 		if !strings.Contains(view, entry) {
 			t.Fatalf("menu view missing %q:\n%s", entry, view)
@@ -38,7 +38,7 @@ func TestEnglishLanguageRendersMenuAndSettingsWithoutChineseLabels(t *testing.T)
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"Tactical terminal", "Main Menu", "Single Player", "Create Room", "Join Room", "Settings", "Current player"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("English menu missing %q:\n%s", want, view)
@@ -51,9 +51,9 @@ func TestEnglishLanguageRendersMenuAndSettingsWithoutChineseLabels(t *testing.T)
 	}
 
 	model.menuCursor = 3
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
-	settingsView := model.View()
+	settingsView := model.View().Content
 	for _, want := range []string{"Settings", "Nickname", "Default Port", "Mouse Input", "Language: English"} {
 		if !strings.Contains(settingsView, want) {
 			t.Fatalf("English settings view missing %q:\n%s", want, settingsView)
@@ -69,7 +69,7 @@ func TestSettingsCanSwitchLanguageToEnglish(t *testing.T) {
 	model.screen = screenSettings
 	model.settingsCursor = 4
 
-	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
 	if model.settings.Language != i18n.LanguageEnglish {
@@ -78,7 +78,7 @@ func TestSettingsCanSwitchLanguageToEnglish(t *testing.T) {
 	if !strings.Contains(model.status, "Language switched to English") {
 		t.Fatalf("language toggle status = %q", model.status)
 	}
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "Language: English") || !strings.Contains(view, "Settings") {
 		t.Fatalf("settings view should rerender in English after language switch:\n%s", view)
 	}
@@ -103,7 +103,7 @@ func TestEnglishSoloFireFeedbackUsesEnglish(t *testing.T) {
 	), "Ace", 2, i18n.LanguageEnglish)
 	model.match.SetLocalAim(game.DirectionEast)
 
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	updated, _ := model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	model = updated.(Model)
 
 	if !strings.Contains(model.status, "Shot fired") {
@@ -145,7 +145,7 @@ func TestMenuViewAlignsDescriptionsAfterChineseLabels(t *testing.T) {
 
 func TestAppHeaderIncludesBlackCatLogo(t *testing.T) {
 	model := NewModel(config.DefaultSettings(), nil)
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"黒猫", "ALPHA FORCE"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("app header should include %q:\n%s", want, view)
@@ -160,13 +160,13 @@ func TestFirstRunRequiresNicknameAndSavesBeforeMenu(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "首次设置") || !strings.Contains(view, "玩家昵称") || !strings.Contains(view, "Player") {
 		t.Fatalf("first-run view should ask for nickname before menu:\n%s", view)
 	}
 
 	model.input.SetValue("Nova")
-	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
 	if model.screen != screenMenu {
@@ -185,7 +185,7 @@ func TestViewShowsResizeMessageWhenTerminalIsTooSmall(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 99, Height: 31})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "请调整终端尺寸") {
 		t.Fatalf("small terminal view should ask user to resize:\n%s", view)
 	}
@@ -202,7 +202,7 @@ func TestNewModelWithConfigUsesConfiguredMinimumTerminalSize(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 119, Height: 39})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "120x40") {
 		t.Fatalf("resize view should use configured minimum size:\n%s", view)
 	}
@@ -222,13 +222,13 @@ func TestNicknameEditorEchoesTypedValueBeforeSaving(t *testing.T) {
 	model := NewModel(config.DefaultSettings(), nil)
 	model.screen = screenSettings
 	model.settingsCursor = 0
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("Nova")})
+	updated, _ = model.Update(tea.KeyPressMsg{Text: "Nova"})
 	model = updated.(Model)
 
-	view := ansi.Strip(model.View())
+	view := ansi.Strip(model.View().Content)
 	if !strings.Contains(view, "当前输入：PlayerNova") {
 		t.Fatalf("nickname editor should echo typed value before saving:\n%s", view)
 	}
@@ -240,7 +240,7 @@ func TestSettingsChangesPersistAutomatically(t *testing.T) {
 		model.screen = screenEditNickname
 		model.input.SetValue("Nova")
 
-		updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		model = updated.(Model)
 
 		if model.settings.Nickname != "Nova" {
@@ -259,7 +259,7 @@ func TestSettingsChangesPersistAutomatically(t *testing.T) {
 		model.screen = screenEditPort
 		model.input.SetValue("45678")
 
-		updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		model = updated.(Model)
 
 		if model.settings.DefaultPort != 45678 {
@@ -278,7 +278,7 @@ func TestSettingsChangesPersistAutomatically(t *testing.T) {
 		model.screen = screenSettings
 		model.settingsCursor = 2
 
-		updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 		model = updated.(Model)
 
 		if !model.settings.MouseInput {
@@ -294,18 +294,18 @@ func TestSoloModeViewIncludesMapHUDAndNickname(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Nickname = "Ace"
 	model := NewModel(settings, nil)
-	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
+	updated, _ := model.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	model = updated.(Model)
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{
 		"ALPHA FORCE", "Solo Mode", "战术地图", "列=每5格数字", "01", "1", "█", "▰", "▲", "☠", "│", "Ace",
 		"生命值", "弹药", "淘汰数", "对局结果", "Computer Opponents",
 		"事件日志", "图例", "▲ 本地 Player", "☠ Computer Opponent",
-		"█ Wall", "▰ Half Cover", "× 轨迹", "!! 命中", "K! 击杀", "## 阻挡",
+		"█ 墙", "▰ 掩体", "━ 轨迹", "✧ 命中", "K! 击杀", "## 阻挡",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo mode view missing %q:\n%s", want, view)
@@ -354,18 +354,16 @@ func TestSoloOpeningCountdownViewIsProminentAndIdentifiesUnits(t *testing.T) {
 	model.match = game.NewSoloMatch(settings.Nickname)
 	model.match.StartOpeningCountdown(game.OpeningCountdownDuration)
 
-	view := model.View()
-	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Ace", "敌方 ☠ 已标出", "倒计时内只能观察", "目标：淘汰所有 Computer Opponents 即可获胜。"} {
+	view := model.View().Content
+	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Ace", "☠ 是电脑敌人", "只能观察", "淘汰全部电脑敌人", "WASD 移动"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo opening countdown view missing %q:\n%s", want, view)
 		}
 	}
 
 	mapView := strings.Join(model.renderMap(), "\n")
-	for _, want := range []string{"开场 5", "你是 ▲", "敌方 ☠"} {
-		if !strings.Contains(mapView, want) {
-			t.Fatalf("solo tactical map should overlay countdown text %q inside the game map:\n%s", want, mapView)
-		}
+	if strings.Contains(mapView, "开场") || strings.Count(view, "开场倒计时") != 1 {
+		t.Fatalf("countdown should appear once, outside map: %s", view)
 	}
 }
 
@@ -397,7 +395,7 @@ func TestSoloModeViewUsesTacticalDashboardSections(t *testing.T) {
 	model.screen = screenSolo
 	model.match = game.NewSoloMatch("Ace")
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{
 		"MAP / 地图",
 		"PLAYER / 本地状态",
@@ -419,12 +417,12 @@ func TestSoloModeViewCentersLargeTacticalMapAndShowsUnitOutline(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 180, Height: 40})
 	model = updated.(Model)
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 	model.match.Tick(game.OpeningCountdownDuration)
 	model.match.SetLocalAim(game.DirectionEast)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "▶") {
 		t.Fatalf("solo mode should render local directional token:\n%s", view)
 	}
@@ -439,7 +437,7 @@ func TestSoloModeViewCentersLargeTacticalMapAndShowsUnitOutline(t *testing.T) {
 	}
 }
 
-func TestWideSoloViewUsesExpandedMapCellsAndRightReminderPanel(t *testing.T) {
+func TestWideSoloViewUsesExpandedMapCellsAndSoundIndicator(t *testing.T) {
 	settings := config.DefaultSettings()
 	settings.Nickname = "Ace"
 	model := NewModel(settings, nil)
@@ -448,8 +446,8 @@ func TestWideSoloViewUsesExpandedMapCellsAndRightReminderPanel(t *testing.T) {
 	model.screen = screenSolo
 	model.match = game.NewSoloMatch(settings.Nickname)
 
-	view := model.View()
-	for _, want := range []string{"███", "···", "提醒 / 态势", "当前提示"} {
+	view := model.View().Content
+	for _, want := range []string{"███", "···", "M 音效 开", "PLAYER / 本地状态"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("wide solo view missing expanded app UI element %q:\n%s", want, view)
 		}
@@ -482,8 +480,8 @@ func TestOnlineOpeningCountdownViewIsProminentAndHighlightsLocalPlayer(t *testin
 		OpeningCountdownRemaining: game.OpeningCountdownDuration,
 	}
 
-	view := model.View()
-	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Guest", "敌方 ☠ 已标出", "倒计时内只能观察", "目标：成为最后存活的 Player，或和队友淘汰所有 Computer Opponents。"} {
+	view := model.View().Content
+	for _, want := range []string{"开场倒计时", "5", "你是 ▲ Guest", "☠ 是电脑敌人", "只能观察", "成为最后存活的玩家", "● 是其他玩家"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online opening countdown view missing %q:\n%s", want, view)
 		}
@@ -493,10 +491,8 @@ func TestOnlineOpeningCountdownViewIsProminentAndHighlightsLocalPlayer(t *testin
 	if !strings.Contains(mapView, "▲") {
 		t.Fatalf("online map should render the local player with the prominent local token:\n%s", mapView)
 	}
-	for _, want := range []string{"开场 5", "你是 ▲", "敌方 ☠"} {
-		if !strings.Contains(mapView, want) {
-			t.Fatalf("online tactical map should overlay countdown text %q inside the game map:\n%s", want, mapView)
-		}
+	if strings.Contains(mapView, "开场") || strings.Count(view, "开场倒计时") != 1 {
+		t.Fatalf("countdown should appear once, outside map: %s", view)
 	}
 }
 
@@ -631,7 +627,7 @@ func TestSoloEndedViewShowsPostMatchSettlement(t *testing.T) {
 		}
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"战后结算", "胜者: Ace", "开火 8", "命中 8", "造成 200", "承受 0", "AI 结算"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo settlement view missing %q:\n%s", want, view)
@@ -659,14 +655,14 @@ func TestSoloEndedMatchCanRestartOrReturnToMainMenu(t *testing.T) {
 		}
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"重新开游戏", "R 重开", "Esc 返回主界面"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo ended view missing restart option %q:\n%s", want, view)
 		}
 	}
 
-	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	updated, cmd := model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	model = updated.(Model)
 	if cmd == nil {
 		t.Fatal("solo restart should resume ticking")
@@ -678,7 +674,7 @@ func TestSoloEndedMatchCanRestartOrReturnToMainMenu(t *testing.T) {
 		t.Fatalf("solo restart status = %q", model.status)
 	}
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEscape})
 	model = updated.(Model)
 	if model.screen != screenMenu {
 		t.Fatalf("screen = %v, want main menu", model.screen)
@@ -708,7 +704,7 @@ func TestOnlineEndedViewShowsSnapshotSettlement(t *testing.T) {
 		},
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"战后结算", "胜者: Host", "Host", "开火 4", "命中 4", "造成 100"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online settlement view missing %q:\n%s", want, view)
@@ -730,7 +726,7 @@ func TestOnlineEndedMatchShowsRestartActionsByRole(t *testing.T) {
 			{ID: "host", Nickname: "Host", Alive: true, Health: game.StartingHealth, IsHost: true},
 		},
 	}
-	hostView := hostModel.View()
+	hostView := hostModel.View().Content
 	for _, want := range []string{"重新开游戏", "R 重开", "Enter 重开", "Esc 返回主界面"} {
 		if !strings.Contains(hostView, want) {
 			t.Fatalf("host online ended view missing %q:\n%s", want, hostView)
@@ -743,14 +739,14 @@ func TestOnlineEndedMatchShowsRestartActionsByRole(t *testing.T) {
 	clientModel.onlineSnapshot.Players = append(clientModel.onlineSnapshot.Players, game.OnlinePlayerSnapshot{
 		ID: "p1", Nickname: "Guest", Alive: false, Health: 0,
 	})
-	clientView := clientModel.View()
+	clientView := clientModel.View().Content
 	for _, want := range []string{"等待 Host 重开", "Esc 返回主界面"} {
 		if !strings.Contains(clientView, want) {
 			t.Fatalf("client online ended view missing %q:\n%s", want, clientView)
 		}
 	}
 
-	updated, _ := clientModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	updated, _ := clientModel.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	clientModel = updated.(Model)
 	if !strings.Contains(clientModel.status, "只有 Host Player 可以重新开游戏") {
 		t.Fatalf("client restart status = %q", clientModel.status)
@@ -773,7 +769,7 @@ func TestHostOnlineRestartFailureShowsDisconnectedPlayerAction(t *testing.T) {
 		},
 	}
 
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	updated, _ := model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	model = updated.(Model)
 
 	if !strings.Contains(model.status, "房间内有玩家已断线") || !strings.Contains(model.status, "返回主界面") {
@@ -869,25 +865,25 @@ func TestSoloModeFireReloadAndTracerRender(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(Model)
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 	model.match.Tick(game.OpeningCountdownDuration)
 	model.match.SetLocalAim(model.match.LocalPlayer().Aim.Rotate(2))
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: 'f', Text: "f"})
 	model = updated.(Model)
 
-	view := model.View()
-	if !strings.Contains(view, "×") {
+	view := model.View().Content
+	if !strings.Contains(view, "✦") {
 		t.Fatalf("solo mode should render shot tracer after fire:\n%s", view)
 	}
 	if !strings.Contains(view, "弹药: 7/8") {
 		t.Fatalf("solo mode should update ammo after fire:\n%s", view)
 	}
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: 'r', Text: "r"})
 	model = updated.(Model)
-	view = model.View()
+	view = model.View().Content
 	if !strings.Contains(view, "装弹中") {
 		t.Fatalf("solo mode should show reload state:\n%s", view)
 	}
@@ -991,7 +987,7 @@ func TestSoloModeViewWarnsWhenLocalPlayerIsHit(t *testing.T) {
 
 	model.match.Tick(3 * time.Second)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "受到攻击：1 次 / -25 HP") {
 		t.Fatalf("solo mode should show a strong hit warning for local damage:\n%s", view)
 	}
@@ -1016,7 +1012,7 @@ func TestSoloModeFailureViewFitsMinimumHeightAndExplainsTotalDamage(t *testing.T
 		model.match.Tick(game.BasicRifleCooldown)
 	}
 
-	view := model.View()
+	view := model.View().Content
 	minHeight := config.DefaultAppConfig().TUI.MinHeight
 	if got := len(strings.Split(view, "\n")); got > minHeight {
 		t.Fatalf("solo failure view line count = %d, want at most %d:\n%s", got, minHeight, view)
@@ -1047,7 +1043,7 @@ func TestSoloModeFailureViewExplainsEliminationAndNextAction(t *testing.T) {
 		model.match.Tick(game.BasicRifleCooldown)
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"你已被淘汰", "不能继续行动", "按 Esc 返回主菜单", "按 Ctrl+C 退出"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo failure view should explain elimination and next action %q:\n%s", want, view)
@@ -1072,7 +1068,7 @@ func TestSoloModeViewShowsEndBannerWhenMatchEnds(t *testing.T) {
 		model.match.Tick(game.BasicRifleCooldown)
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"对局结束", "失败"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo mode ended match should show %q banner text:\n%s", want, view)
@@ -1088,19 +1084,19 @@ func TestJoinRoomAcceptsHostAndPortInput(t *testing.T) {
 	model = updated.(Model)
 
 	model.menuCursor = 2
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "Host IP") || !strings.Contains(view, "127.0.0.1") {
 		t.Fatalf("join room should ask for host IP:\n%s", view)
 	}
 
 	model.input.SetValue("203.0.113.20")
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
-	view = model.View()
+	view = model.View().Content
 	if !strings.Contains(view, "Host Port") || !strings.Contains(view, "45678") {
 		t.Fatalf("join room should ask for host port:\n%s", view)
 	}
@@ -1127,7 +1123,7 @@ func TestHostLobbyShowsCurrentLANIPv4(t *testing.T) {
 	})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"局域网 IPv4", wantIP} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("host lobby should show LAN IPv4 %q:\n%s", want, view)
@@ -1141,9 +1137,9 @@ func TestSettingsJoinAndLobbyViewsUseCenteredColorPanels(t *testing.T) {
 	model = updated.(Model)
 
 	model.menuCursor = 3
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
-	settingsView := model.View()
+	settingsView := model.View().Content
 	for _, want := range []string{"╭", "ALPHA FORCE", "本地设置", "当前昵称", "重置配置"} {
 		if !strings.Contains(settingsView, want) {
 			t.Fatalf("settings view missing centered panel text %q:\n%s", want, settingsView)
@@ -1160,9 +1156,9 @@ func TestSettingsJoinAndLobbyViewsUseCenteredColorPanels(t *testing.T) {
 	updated, _ = model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(Model)
 	model.menuCursor = 2
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
-	joinView := model.View()
+	joinView := model.View().Content
 	for _, want := range []string{"╭", "ALPHA FORCE", "加入房间", "Host IP", "127.0.0.1"} {
 		if !strings.Contains(joinView, want) {
 			t.Fatalf("join host view missing centered panel text %q:\n%s", want, joinView)
@@ -1183,7 +1179,7 @@ func TestSettingsJoinAndLobbyViewsUseCenteredColorPanels(t *testing.T) {
 			{Nickname: "Guest"},
 		},
 	}
-	lobbyView := model.View()
+	lobbyView := model.View().Content
 	for _, want := range []string{"╭", "ALPHA FORCE", "创建房间", "Lobby", "Host", "Guest"} {
 		if !strings.Contains(lobbyView, want) {
 			t.Fatalf("lobby view missing centered panel text %q:\n%s", want, lobbyView)
@@ -1204,16 +1200,16 @@ func TestSettingsResetReturnsToFirstRunAndSavesDefaults(t *testing.T) {
 	model = updated.(Model)
 
 	model.menuCursor = 3
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
-	view := model.View()
+	view := model.View().Content
 	if !strings.Contains(view, "重置配置") {
 		t.Fatalf("settings view should include reset action:\n%s", view)
 	}
 
 	model.settingsCursor = 3
-	updated, cmd := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, cmd := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
 	if model.screen != screenFirstRunNickname {
@@ -1241,7 +1237,7 @@ func TestClientLobbyCannotStartMatch(t *testing.T) {
 		},
 	}
 
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
 	if !strings.Contains(model.status, "只有 Host Player 可以开始对局") {
@@ -1276,24 +1272,24 @@ func TestOnlineMatchViewRendersSnapshotNicknamesAndDoesNotPredictMovement(t *tes
 		Connection: "Connected",
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{
-		"ALPHA FORCE", "Online Room Mode", "战术地图", "列=每5格数字", "01", "1", "█", "▰", "▲", "●", "☠", "×", "│",
+		"ALPHA FORCE", "Online Room Mode", "战术地图", "列=每5格数字", "01", "1", "█", "▰", "▲", "●", "☠", "✦", "│",
 		"HostPlay", "LongNick", "AI-1", "连接状态: 已连接",
 		"生命值: 75/100", "弹药: 6/8", "装弹", "淘汰数",
 		"事件日志", "HostPlay 命中 AI-1，造成 25 伤害。",
 		"图例", "▲ 你", "● 其他 Player/Host", "☠ Computer Opponent",
-		"█ Wall", "▰ Half Cover", "× 轨迹", "!! 命中", "K! 击杀", "## 阻挡", "* LongNick", "AI: 1/1",
+		"█ 墙", "▰ 掩体", "━ 轨迹", "✧ 命中", "K! 击杀", "## 阻挡", "* LongNick", "AI: 1/1",
 	} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online view missing %q:\n%s", want, view)
 		}
 	}
-	if !strings.Contains(view, "Space/F fire") || !strings.Contains(view, "R reload") {
+	if !strings.Contains(view, "Space/F 开火") || !strings.Contains(view, "R 装弹") {
 		t.Fatalf("online view should show fire and reload controls:\n%s", view)
 	}
 
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'d'}})
+	updated, _ := model.Update(tea.KeyPressMsg{Code: 'd', Text: "d"})
 	model = updated.(Model)
 	if got := model.onlineSnapshot.Players[1].Position; got != (game.Position{X: 2, Y: 2}) {
 		t.Fatalf("online key input predicted local movement to %+v", got)
@@ -1324,7 +1320,7 @@ func TestOnlineMatchViewHighlightsLocalDamageAndOutcome(t *testing.T) {
 		WinnerName: "HostPlay",
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"受到攻击：1 次 / -25 HP", "对局结束", "获胜者: HostPlay"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online ended match should show %q alert text:\n%s", want, view)
@@ -1344,7 +1340,7 @@ func TestOnlineModeViewUsesTacticalDashboardSections(t *testing.T) {
 		Outcome: game.OutcomeActive,
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{
 		"MAP / 地图",
 		"PLAYER / 本地状态",
@@ -1381,7 +1377,7 @@ func TestOnlineMatchViewExplainsLocalEliminationAndNextAction(t *testing.T) {
 		Outcome: game.OutcomeActive,
 	}
 
-	view := model.View()
+	view := model.View().Content
 	for _, want := range []string{"你已被淘汰", "等待本局结束", "按 Esc 离开房间", "按 Ctrl+C 退出"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("online view should explain local elimination and next action %q:\n%s", want, view)
@@ -1517,7 +1513,7 @@ func TestOnlineViewFitsMinimumHeightWithFullRoomSnapshot(t *testing.T) {
 	}
 	model.onlineSnapshot = &snapshot
 
-	view := model.View()
+	view := model.View().Content
 	minHeight := config.DefaultAppConfig().TUI.MinHeight
 	if got := len(strings.Split(view, "\n")); got > minHeight {
 		t.Fatalf("online view line count = %d, want at most %d:\n%s", got, minHeight, view)

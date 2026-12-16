@@ -5,13 +5,13 @@ import (
 	stdnet "net"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
 	"github.com/jonaxliang/alpha-force-cli/internal/lan"
 )
 
-func (m Model) updateLobby(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateLobby(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "ctrl+c", "q":
 		m.closeOnline()

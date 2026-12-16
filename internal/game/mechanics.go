@@ -171,7 +171,7 @@ func traceShotRay(
 ) shotTrace {
 	delta := direction.Delta()
 	position := start
-	trace := shotTrace{Impact: ShotImpactNone}
+	trace := shotTrace{ShooterID: shooterID, Impact: ShotImpactNone}
 
 	for {
 		position = position.Add(delta)
@@ -207,6 +207,7 @@ func appendTracer(tracers *[]Tracer, trace shotTrace) {
 		return
 	}
 	*tracers = append(*tracers, Tracer{
+		ShooterID:      trace.ShooterID,
 		Cells:          append([]Position(nil), trace.Cells...),
 		Impact:         trace.Impact,
 		ImpactPosition: trace.Position,

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/config"
@@ -27,14 +27,14 @@ func TestSoloMovementSupportsAimLockStrafeDashArrowAimAndRecon(t *testing.T) {
 	), "Ace", 2)
 
 	// Arrow right snaps aim East immediately.
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRight})
+	updated, _ := model.Update(tea.KeyPressMsg{Code: tea.KeyRight})
 	model = updated.(Model)
 	if got := model.match.LocalPlayer().Aim; got != game.DirectionEast {
 		t.Fatalf("aim after right arrow = %s, want E", got)
 	}
 
 	// Quick chord up after right snaps aim NorthEast.
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyUp})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyUp})
 	model = updated.(Model)
 	if got := model.match.LocalPlayer().Aim; got != game.DirectionNorthEast {
 		t.Fatalf("aim after right+up arrow chord = %s, want NE", got)
@@ -42,12 +42,12 @@ func TestSoloMovementSupportsAimLockStrafeDashArrowAimAndRecon(t *testing.T) {
 
 	// Reset aim East and toggle Aim Lock via 'c', then strafe North ('w') preserving East aim.
 	model.match.SetLocalAim(game.DirectionEast)
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: 'c', Text: "c"})
 	model = updated.(Model)
 	if !model.aimLock {
 		t.Fatal("expected 'c' to toggle aimLock ON")
 	}
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'w'}})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: 'w', Text: "w"})
 	model = updated.(Model)
 	if got := model.match.LocalPlayer().Position; got != (game.Position{X: 2, Y: 1}) {
 		t.Fatalf("position after aim-locked strafe = %+v, want (2,1)", got)
@@ -57,7 +57,7 @@ func TestSoloMovementSupportsAimLockStrafeDashArrowAimAndRecon(t *testing.T) {
 	}
 
 	// Shift+D ('D') executes 2-tile tactical dash east while preserving aim.
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'D'}})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: 'D', Text: "D"})
 	model = updated.(Model)
 	if got := model.match.LocalPlayer().Position; got != (game.Position{X: 4, Y: 1}) {
 		t.Fatalf("position after Shift+D dash = %+v, want (4,1)", got)
@@ -67,7 +67,7 @@ func TestSoloMovementSupportsAimLockStrafeDashArrowAimAndRecon(t *testing.T) {
 	}
 
 	// 'x' deploys Recon Pulse and tags nearby hostiles.
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'x'}})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: 'x', Text: "x"})
 	model = updated.(Model)
 	if len(model.match.ReconPulses()) != 1 {
 		t.Fatalf("recon pulses after 'x' = %d, want 1", len(model.match.ReconPulses()))
@@ -149,10 +149,10 @@ func TestSoloHUDShowsArmorStaminaLootExtractionAndZeroDamSectors(t *testing.T) {
 	model := NewModel(settings, nil)
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	model = updated.(Model)
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(Model)
 
-	view := ansi.Strip(model.View())
+	view := ansi.Strip(model.View().Content)
 	for _, want := range []string{"零号大坝", "护甲:", "体力:", "侦察[X]:", "锁瞄[C]:", "战利品:", "撤离点[EX]:", "EX", "╔═", "═╗", "╚═", "═╝", "☠↓", "╾━╤╦══▀", "$G", "◈I", "零号大坝战区:", "(4,4)", " 4▶", "▼", "↓", "↑", "→", "←"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("solo Delta Force HUD missing %q:\n%s", want, view)
@@ -165,7 +165,7 @@ func TestMainMenuIncludesTacticalEmblemAndCarbineArt(t *testing.T) {
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 120, Height: 40})
 	model = updated.(Model)
 
-	view := ansi.Strip(model.View())
+	view := ansi.Strip(model.View().Content)
 	for _, want := range []string{"▄▀█", "╾━╤╦══▀", "零号大坝"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("main menu missing graphical emblem %q:\n%s", want, view)

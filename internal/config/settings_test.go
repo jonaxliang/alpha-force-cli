@@ -179,3 +179,16 @@ func TestLoadNormalizesUnsupportedLanguageToChinese(t *testing.T) {
 		t.Fatalf("unsupported language normalized to %q, want Chinese", got.Language)
 	}
 }
+
+func TestMutePersists(t *testing.T) {
+	withUserConfigDir(t)
+	settings := DefaultSettings()
+	settings.Muted = true
+	if err := Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load()
+	if err != nil || !loaded.Muted {
+		t.Fatalf("mute did not persist: %v", err)
+	}
+}

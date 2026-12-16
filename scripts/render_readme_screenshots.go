@@ -10,11 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/mattn/go-runewidth"
-	"github.com/muesli/termenv"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/config"
 	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
@@ -45,8 +43,6 @@ type styleState struct {
 }
 
 func main() {
-	lipgloss.SetColorProfile(termenv.TrueColor)
-	lipgloss.SetHasDarkBackground(true)
 
 	outDir := filepath.Join("docs", "assets", "readme")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
@@ -66,11 +62,11 @@ func renderScreenshots(outDir string, language i18n.Language, mainMenuFile strin
 	updated, _ := model.Update(tea.WindowSizeMsg{Width: 160, Height: 40})
 	model = updated.(tui.Model)
 
-	writeSVG(filepath.Join(outDir, mainMenuFile), model.View())
+	writeSVG(filepath.Join(outDir, mainMenuFile), model.View().Content)
 
-	updated, _ = model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	updated, _ = model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 	model = updated.(tui.Model)
-	writeSVG(filepath.Join(outDir, soloModeFile), model.View())
+	writeSVG(filepath.Join(outDir, soloModeFile), model.View().Content)
 }
 
 func writeSVG(path string, terminalOutput string) {

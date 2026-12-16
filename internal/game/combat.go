@@ -38,6 +38,7 @@ type ShotResult struct {
 }
 
 type Tracer struct {
+	ShooterID      string `json:"ShooterID,omitempty"`
 	Cells          []Position
 	Impact         ShotImpact
 	ImpactPosition Position
@@ -104,6 +105,7 @@ func (m *Match) Tracers() []Tracer {
 	tracers := make([]Tracer, len(m.tracers))
 	for i, tracer := range m.tracers {
 		tracers[i] = Tracer{
+			ShooterID:      tracer.ShooterID,
 			Cells:          append([]Position(nil), tracer.Cells...),
 			Impact:         tracer.Impact,
 			ImpactPosition: tracer.ImpactPosition,
@@ -398,6 +400,7 @@ func directionFromAI(direction ai.Direction) Direction {
 }
 
 type shotTrace struct {
+	ShooterID  string
 	Impact     ShotImpact
 	Position   Position
 	TargetID   string

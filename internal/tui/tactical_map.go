@@ -3,8 +3,9 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
@@ -38,6 +39,7 @@ const (
 )
 
 type tacticalMapState struct {
+	FX               animation
 	Arena            game.Map
 	Tracers          []game.Tracer
 	DashTrails       []game.DashTrail
@@ -57,10 +59,7 @@ type tacticalMapState struct {
 	English          bool
 }
 
-type tacticalCell struct {
-	text  string
-	style lipgloss.Style
-}
+type tacticalCell string
 
 var (
 	tacticalMapTitleStyle = lipgloss.NewStyle().
@@ -319,6 +318,8 @@ func renderTacticalMapState(state tacticalMapState) []string {
 	}
 
 	// Layer 1: Terrain with tactical vision illumination.
+	// Each terrain style uses one glyph per width except the six helipad cells.
+	terrain := make(map[*lipgloss.Style]tacticalCell, 24)
 	cells := make([][]tacticalCell, arena.Height)
 	for y := 0; y < arena.Height; y++ {
 		cells[y] = make([]tacticalCell, arena.Width)
@@ -326,10 +327,13 @@ func renderTacticalMapState(state tacticalMapState) []string {
 			position := game.Position{X: x, Y: y}
 			tile := arena.TileAt(position)
 			lit := state.Visibility.IsVisible(position)
-			cells[y][x] = tacticalCell{
-				text:  tacticalTileTextAt(arena, tile, position, cellWidth),
-				style: tacticalTileStyle(arena, tile, position, lit, state.Extracting),
+			style := tacticalTileStyle(arena, tile, position, lit, state.Extracting)
+			cell, ok := terrain[style]
+			if !ok || tile == game.TileExtraction {
+				cell = tacticalCell(style.Render(tacticalTileTextAt(arena, tile, position, cellWidth)))
+				terrain[style] = cell
 			}
+			cells[y][x] = cell
 		}
 	}
 
@@ -363,6 +367,16 @@ func renderTacticalMapState(state tacticalMapState) []string {
 		}
 	}
 
+	if age := state.FX.now.Sub(state.FX.moved); !state.FX.moved.IsZero() && age < moveInterval && arena.TileAt(state.FX.previous) == game.TileFloor {
+		glyph := "░"
+		if age > frameInterval {
+			glyph = "⠒"
+		}
+		if age > 2*frameInterval {
+			glyph = "·"
+		}
+		placeTacticalCell(cells, state.FX.previous, glyph, tacticalPlayerHaloStyle, cellWidth)
+	}
 	// Layer 2: Live laser sightline along local aim ray.
 	if len(state.AimRay.Cells) > 0 {
 		rayGlyph := tacticalAimRayGlyph(state.AimRay.Direction, cellWidth)
@@ -389,16 +403,39 @@ func renderTacticalMapState(state tacticalMapState) []string {
 
 	// Layer 3: Tactical dash afterimages.
 	for _, trail := range state.DashTrails {
+		if len(trail.Cells) == 0 {
+			continue
+		}
+		age := state.FX.age(effectKey{'d', trail.Cells[0], ""})
+		if age >= game.DashTrailLifetime {
+			continue
+		}
 		glyph := tacticalDashTrailGlyph(trail.Direction, cellWidth)
+		style := tacticalDashTrailStyle
+		if age > 80*time.Millisecond {
+			glyph = "░"
+			style = tacticalReconPulseStyle
+		}
+		if age > 160*time.Millisecond {
+			glyph = "·"
+			style = tacticalLitFloorAStyle
+		}
 		for _, pos := range trail.Cells {
 			if arena.IsPassable(pos) {
-				placeTacticalCell(cells, pos, glyph, tacticalDashTrailStyle, cellWidth)
+				placeTacticalCell(cells, pos, glyph, style, cellWidth)
 			}
 		}
 	}
 
 	// Layer 4: Recon radar pulse ring.
 	for _, pulse := range state.ReconPulses {
+		age := state.FX.age(effectKey{'r', pulse.Origin, ""})
+		if pulse.Duration > 0 {
+			if age >= pulse.Duration {
+				continue
+			}
+			pulse.Radius = max(pulse.Radius, int(age*time.Duration(pulse.MaxRadius)/pulse.Duration))
+		}
 		if pulse.Radius <= 0 {
 			continue
 		}
@@ -441,6 +478,45 @@ func renderTacticalMapState(state tacticalMapState) []string {
 		}
 	}
 
+	// Effects are below living units so the player never loses their marker.
+	for _, t := range state.Tracers {
+		drawTracer(cells, t, cellWidth, state.FX.age(shotKey(t)))
+	}
+	// Frag grenade blast shockwaves.
+	for _, blast := range state.Blasts {
+		age := state.FX.age(effectKey{'b', blast.Center, ""})
+		if age >= game.BlastLifetime {
+			continue
+		}
+		if age > 120*time.Millisecond && age < 240*time.Millisecond {
+			sparks(cells, blast.Center, cellWidth, age, true)
+		}
+		for y := blast.Center.Y - blast.Radius; y <= blast.Center.Y+blast.Radius; y++ {
+			for x := blast.Center.X - blast.Radius; x <= blast.Center.X+blast.Radius; x++ {
+				pos := game.Position{X: x, Y: y}
+				if arena.TileAt(pos) == game.TileWall {
+					continue
+				}
+				if age > 240*time.Millisecond {
+					if age < 340*time.Millisecond || pos == blast.Center {
+						placeTacticalCell(cells, pos, "░", emberStyle, cellWidth)
+					}
+				} else if pos == blast.Center {
+					placeTacticalCell(cells, pos, "✹", tacticalBlastCoreStyle, cellWidth)
+				} else if state.FX.now.IsZero() || age >= 60*time.Millisecond {
+					placeTacticalCell(cells, pos, "✴", tacticalBlastOuterStyle, cellWidth)
+				}
+			}
+		}
+	}
+
+	// Draw all impact markers after particles, which may overlap nearby hits.
+	for _, t := range state.Tracers {
+		age := state.FX.age(shotKey(t))
+		if (age >= 65*time.Millisecond || len(t.Cells) == 0) && age < 180*time.Millisecond {
+			placeTacticalImpact(cells, t, cellWidth, compact)
+		}
+	}
 	// Layer 7: Combatant units (smoke conceals untagged hostiles; recon pulse pierces smoke).
 	for _, unit := range state.Units {
 		isLocal := unit.Kind == tacticalUnitLocal || unit.Kind == tacticalUnitHost
@@ -452,47 +528,28 @@ func renderTacticalMapState(state tacticalMapState) []string {
 			style = tacticalTargetLockedStyle
 		}
 		if unit.Alive {
+			for _, t := range state.Tracers {
+				age := state.FX.age(shotKey(t))
+				if t.Impact == game.ShotImpactCombatant && t.ImpactPosition == unit.Position && age >= 65*time.Millisecond && age < 175*time.Millisecond {
+					style = tacticalHitImpactStyle
+				}
+			}
 			placeTacticalCell(cells, unit.Position, tacticalUnitText(unit, cellWidth), style, cellWidth)
-		} else {
+		} else if !state.hasKillAt(unit.Position) {
 			placeTacticalCell(cells, unit.Position, "×", tacticalDownStyle, cellWidth)
 		}
 	}
 
-	// Layer 8: Gunfire tracers and impact bursts.
-	for _, tracer := range state.Tracers {
-		for _, cell := range tracer.Cells {
-			if compact {
-				placeTacticalCell(cells, cell, "×", tacticalTracerStyle, cellWidth)
-			} else {
-				placeTacticalCell(cells, cell, "××", tacticalTracerStyle, cellWidth)
-			}
-		}
-		placeTacticalImpact(cells, tracer, cellWidth, compact)
-	}
-
-	// Layer 9: Frag grenade blast shockwaves.
-	for _, blast := range state.Blasts {
-		for y := blast.Center.Y - blast.Radius; y <= blast.Center.Y+blast.Radius; y++ {
-			for x := blast.Center.X - blast.Radius; x <= blast.Center.X+blast.Radius; x++ {
-				pos := game.Position{X: x, Y: y}
-				if arena.TileAt(pos) == game.TileWall {
-					continue
-				}
-				if pos == blast.Center {
-					placeTacticalCell(cells, pos, "✹", tacticalBlastCoreStyle, cellWidth)
-				} else {
-					placeTacticalCell(cells, pos, "✴", tacticalBlastOuterStyle, cellWidth)
-				}
-			}
-		}
-	}
-
 	lines := make([]string, 0, arena.Height+tacticalMapGridOffsetY+1)
-	lines = append(lines, tacticalMapTitleForLanguage(arena.Width, arena.Height, state.English))
+	title := tacticalMapTitleForLanguage(arena.Width, arena.Height, state.English)
+	if compact {
+		title = tacticalMapTitleStyle.Render(textForLanguage("▣ 零号大坝 战术地图", "▣ Zero Dam Tactical Map", state.English))
+	}
+	lines = append(lines, padTacticalText(title, tacticalMapGridOffsetX+cellWidth*arena.Width))
 	lines = append(lines, tacticalColumnHeaderForPlayer(arena.Width, cellWidth, compact, localPos.X, hasLocal))
 	if state.Overlay != "" && state.OverlayTop {
 		banner := tacticalHeaderStyle.Render("   ") + overlayStyle.Render(centerTacticalOverlay(state.Overlay, arena.Width*cellWidth))
-		lines = append(lines, banner)
+		lines[0] = banner
 	}
 	for y, row := range cells {
 		var b strings.Builder
@@ -507,7 +564,7 @@ func renderTacticalMapState(state tacticalMapState) []string {
 			continue
 		}
 		for _, cell := range row {
-			b.WriteString(cell.style.Render(cell.text))
+			b.WriteString(string(cell))
 		}
 		lines = append(lines, b.String())
 	}
@@ -678,80 +735,80 @@ func helipadTileText(arena game.Map, pos game.Position, cellWidth int) string {
 	return padTacticalText("EX", cellWidth)
 }
 
-func tacticalTileStyle(arena game.Map, tile game.Tile, position game.Position, lit bool, extracting bool) lipgloss.Style {
+func tacticalTileStyle(arena game.Map, tile game.Tile, position game.Position, lit bool, extracting bool) *lipgloss.Style {
 	switch tile {
 	case game.TileWall:
 		if position.X == 0 || position.Y == 0 || position.X == arena.Width-1 || position.Y == arena.Height-1 {
-			return tacticalOuterWallStyle
+			return &tacticalOuterWallStyle
 		}
 		// 2.5D architectural extrusion: walls with open floor directly south show a lit south facade.
 		if arena.IsPassable(game.Position{X: position.X, Y: position.Y + 1}) {
-			return tacticalWallFacadeStyle
+			return &tacticalWallFacadeStyle
 		}
-		return tacticalWallStyle
+		return &tacticalWallStyle
 	case game.TileHalfCover:
-		return tacticalCoverStyle
+		return &tacticalCoverStyle
 	case game.TileExtraction:
 		if extracting {
-			return tacticalExtractionActiveStyle
+			return &tacticalExtractionActiveStyle
 		}
-		return tacticalExtractionStyle
+		return &tacticalExtractionStyle
 	default:
 		// 2.5D ambient-occlusion shadow directly beneath walls & half cover.
 		above := arena.TileAt(game.Position{X: position.X, Y: position.Y - 1})
 		if above == game.TileWall || above == game.TileHalfCover {
 			if lit {
-				return tacticalLitShadowFloorStyle
+				return &tacticalLitShadowFloorStyle
 			}
-			return tacticalShadowFloorStyle
+			return &tacticalShadowFloorStyle
 		}
 		if districtStyle, ok := zeroDamDistrictFloorStyle(arena, position, lit); ok {
 			return districtStyle
 		}
 		if lit {
 			if (position.X+position.Y)%2 == 0 {
-				return tacticalLitFloorAStyle
+				return &tacticalLitFloorAStyle
 			}
-			return tacticalLitFloorBStyle
+			return &tacticalLitFloorBStyle
 		}
 		if (position.X+position.Y)%2 == 0 {
-			return tacticalFloorAStyle
+			return &tacticalFloorAStyle
 		}
-		return tacticalFloorBStyle
+		return &tacticalFloorBStyle
 	}
 }
 
-func zeroDamDistrictFloorStyle(arena game.Map, pos game.Position, lit bool) (lipgloss.Style, bool) {
+func zeroDamDistrictFloorStyle(arena game.Map, pos game.Position, lit bool) (*lipgloss.Style, bool) {
 	if !arena.IsZeroDam() {
-		return lipgloss.Style{}, false
+		return nil, false
 	}
 	switch {
 	case pos.X >= 1 && pos.X <= 10 && pos.Y >= 1 && pos.Y <= 4:
 		// West Admin Compound interior
 		if lit {
-			return tacticalAdminFloorStyle, true
+			return &tacticalAdminFloorStyle, true
 		}
-		return tacticalAdminDimFloorStyle, true
+		return &tacticalAdminDimFloorStyle, true
 	case pos.X >= 12 && pos.X <= 25 && pos.Y >= 1 && pos.Y <= 4:
 		// North Substation interior
 		if lit {
-			return tacticalSubstationFloorStyle, true
+			return &tacticalSubstationFloorStyle, true
 		}
-		return tacticalSubstationDimFloorStyle, true
+		return &tacticalSubstationDimFloorStyle, true
 	case pos.X >= 27 && pos.X <= 38 && pos.Y >= 1 && pos.Y <= 4:
 		// East Barracks interior
 		if lit {
-			return tacticalBarracksFloorStyle, true
+			return &tacticalBarracksFloorStyle, true
 		}
-		return tacticalBarracksDimFloorStyle, true
+		return &tacticalBarracksDimFloorStyle, true
 	case pos.X >= 17 && pos.X <= 19 && pos.Y >= 13 && pos.Y <= 16:
 		// South High-Value Vault Alcove
 		if lit {
-			return tacticalVaultFloorStyle, true
+			return &tacticalVaultFloorStyle, true
 		}
-		return tacticalVaultDimFloorStyle, true
+		return &tacticalVaultDimFloorStyle, true
 	default:
-		return lipgloss.Style{}, false
+		return nil, false
 	}
 }
 
@@ -969,7 +1026,7 @@ func placeTacticalCell(cells [][]tacticalCell, position game.Position, text stri
 	if position.X < 0 || position.X >= len(cells[position.Y]) {
 		return
 	}
-	cells[position.Y][position.X] = tacticalCell{text: padTacticalText(text, cellWidth), style: style}
+	cells[position.Y][position.X] = tacticalCell(style.Render(padTacticalText(text, cellWidth)))
 }
 
 func placeTacticalImpact(cells [][]tacticalCell, tracer game.Tracer, cellWidth int, compact bool) {
@@ -1019,4 +1076,13 @@ func padTacticalText(text string, cellWidth int) string {
 
 func tacticalMapBlankForCellWidth(width int, cellWidth int) string {
 	return strings.Repeat(" ", tacticalMapGridOffsetX+width*cellWidth)
+}
+
+func (s tacticalMapState) hasKillAt(pos game.Position) bool {
+	for _, t := range s.Tracers {
+		if t.Eliminated && t.ImpactPosition == pos && s.FX.age(shotKey(t)) < 180*time.Millisecond {
+			return true
+		}
+	}
+	return false
 }

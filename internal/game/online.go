@@ -847,6 +847,7 @@ func cloneTracers(tracers []Tracer) []Tracer {
 	cloned := make([]Tracer, len(tracers))
 	for i, tracer := range tracers {
 		cloned[i] = Tracer{
+			ShooterID:      tracer.ShooterID,
 			Cells:          append([]Position(nil), tracer.Cells...),
 			Impact:         tracer.Impact,
 			ImpactPosition: tracer.ImpactPosition,

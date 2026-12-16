@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+
+	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
 
 func openingCountdownSeconds(remaining time.Duration) int {
@@ -12,66 +15,6 @@ func openingCountdownSeconds(remaining time.Duration) int {
 		return 0
 	}
 	return int((remaining + time.Second - time.Nanosecond) / time.Second)
-}
-
-func openingCountdownBanner(mode, identity string, remaining time.Duration) string {
-	return openingCountdownBannerForLanguage(mode, identity, remaining, false)
-}
-
-func openingCountdownBannerForLanguage(mode, identity string, remaining time.Duration, english bool) string {
-	seconds := openingCountdownSeconds(remaining)
-	if seconds <= 0 {
-		return ""
-	}
-	if english {
-		return countdownBannerStyle.Render(fmt.Sprintf("Opening countdown %d  %s  Enemy ☠ marked  Observe only", seconds, identity)) +
-			"\n" + hudWarnStyle.Render(openingCountdownGoalTextForLanguage(mode, true))
-	}
-	return countdownBannerStyle.Render(fmt.Sprintf("开场倒计时 %d  %s  敌方 ☠ 已标出  倒计时内只能观察", seconds, identity)) +
-		"\n" + hudWarnStyle.Render(openingCountdownGoalText(mode))
-}
-
-func openingCountdownGoalText(mode string) string {
-	return openingCountdownGoalTextForLanguage(mode, false)
-}
-
-func openingCountdownGoalTextForLanguage(mode string, english bool) string {
-	if mode == "Online" {
-		if english {
-			return "Goal: be the last surviving Player, eliminate all Computer Opponents, or extract at EX with loot."
-		}
-		return "目标：成为最后存活的 Player，或和队友淘汰所有 Computer Opponents。也可搜刮物资前往 EX 安全撤离。"
-	}
-	if english {
-		return "Goal: eliminate all Computer Opponents to win, or secure loot and extract at EX."
-	}
-	return "目标：淘汰所有 Computer Opponents 即可获胜。也可搜刮物资前往 EX 安全撤离。"
-}
-
-func openingCountdownPanelText(nickname string, remaining time.Duration) string {
-	return openingCountdownPanelTextForLanguage(nickname, remaining, false)
-}
-
-func openingCountdownPanelTextForLanguage(nickname string, remaining time.Duration, english bool) string {
-	if english {
-		return fmt.Sprintf("Opening countdown: %ds. You are ▲ %s; enemy ☠ positions are marked.", openingCountdownSeconds(remaining), nickname)
-	}
-	return fmt.Sprintf("开场倒计时: %ds。你是 ▲ %s，敌方 ☠ 已标出。", openingCountdownSeconds(remaining), nickname)
-}
-
-func openingCountdownMapText(remaining time.Duration) string {
-	return openingCountdownMapTextForLanguage(remaining, false)
-}
-
-func openingCountdownMapTextForLanguage(remaining time.Duration, english bool) string {
-	seconds := openingCountdownSeconds(remaining)
-	if seconds <= 0 {
-		return ""
-	}
-	if english {
-		return fmt.Sprintf("Open %d  You are ▲  Enemy ☠", seconds)
-	}
-	return fmt.Sprintf("开场 %d  你是 ▲  敌方 ☠", seconds)
 }
 
 func localEliminatedMapText() string {
@@ -85,30 +28,39 @@ func localEliminatedMapTextForLanguage(english bool) string {
 	return "你被击杀"
 }
 
-func localIdentityText(nickname string) string {
-	return localIdentityTextForLanguage(nickname, false)
+// Keep the map and its mouse coordinates fixed while the briefing is visible.
+var countdownDigits = [...][5]string{
+	1: {"  ██  ", "████  ", "  ██  ", "  ██  ", "██████"},
+	2: {"██████", "    ██", "██████", "██    ", "██████"},
+	3: {"██████", "    ██", "██████", "    ██", "██████"},
+	4: {"██  ██", "██  ██", "██████", "    ██", "    ██"},
+	5: {"██████", "██    ", "██████", "    ██", "██████"},
 }
+var launchStyle = countdownBannerStyle.Background(lipgloss.Color("#34D399"))
 
-func localIdentityTextForLanguage(nickname string, english bool) string {
-	if english {
-		return "You are ▲ " + nickname
-	}
-	return "你是 ▲ " + nickname
-}
-
-func (m *Model) openingCountdownBell(remaining time.Duration) tea.Cmd {
+func (m Model) openingHUD(width int, nickname string, remaining time.Duration, panel []string) (string, []string) {
 	seconds := openingCountdownSeconds(remaining)
-	if seconds <= 0 {
-		m.countdownBellSecond = -1
-		return nil
-	}
-	if seconds == m.countdownBellSecond {
-		return nil
-	}
-	m.countdownBellSecond = seconds
-	return openingCountdownBellCmd()
-}
+	headline := fmt.Sprintf(m.tr("开场倒计时  %d 秒   │   现在只能观察，归零后即可移动和开火", "Opening countdown  %ds   │   Look around. Movement and firing unlock at zero."), seconds)
+	banner := countdownBannerStyle.Width(width).Align(lipgloss.Center).Render(headline)
 
-func openingCountdownBellCmd() tea.Cmd {
-	return tea.Printf("\a")
+	markers := m.tr("☠ 是电脑敌人", "☠ Computer Opponent")
+	goal := m.tr("淘汰全部电脑敌人，或前往 EX 撤离", "Clear all enemies or extract at EX")
+	if m.screen == screenOnline {
+		markers = m.tr("☠ 是电脑敌人   ● 是其他玩家", "☠ Computer Opponent   ● Other Player")
+		goal = m.tr("成为最后存活的玩家、淘汰全部电脑敌人或撤离", "Be last alive, clear all AI or extract")
+	}
+	instructions := [5]string{
+		hudWarnStyle.Render(m.tr("你是 ▲ ", "You are ▲ ") + ansi.Truncate(nickname, 22, "…")),
+		m.tr("先找地图上箭头指向的黄色标记", "Find the yellow marker between arrows"),
+		markers,
+		hudGoodStyle.Render(m.tr("开始后按 WASD 移动，方向键瞄准", "At zero: WASD to move, arrows to aim")),
+		renderMeterBar(int(remaining.Milliseconds()), int(game.OpeningCountdownDuration.Milliseconds()), 32, hudWarnStyle),
+	}
+	digit := countdownDigits[min(seconds, len(countdownDigits)-1)]
+	lines := make([]string, 0, len(panel)+9)
+	for i, row := range digit {
+		lines = append(lines, "  "+hudWarnStyle.Render(row)+"   "+instructions[i])
+	}
+	lines = append(lines, "", hudGoodStyle.Render(goal), fmt.Sprintf(m.tr("撤离时，在右下角绿色 EX 区内停留 %d 秒", "To extract, stay in the green EX zone for %ds."), int(game.ExtractionDuration/time.Second)), "")
+	return banner, append(lines, panel...)
 }

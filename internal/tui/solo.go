@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/game"
 )
@@ -14,11 +14,12 @@ const (
 	mapOriginX = 0
 )
 
-type soloTickMsg time.Time
+type soloTickMsg struct{ match *game.Match }
 
-func soloTickCmd(interval time.Duration) tea.Cmd {
+func (m Model) soloTickCmd() tea.Cmd {
+	match, interval := m.match, m.soloTickInterval()
 	return tea.Tick(interval, func(t time.Time) tea.Msg {
-		return soloTickMsg(t)
+		return soloTickMsg{match}
 	})
 }
 
@@ -26,7 +27,7 @@ func (m Model) soloTickInterval() time.Duration {
 	return m.appConfig.Solo.TickInterval()
 }
 
-func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) updateSolo(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	if m.match == nil {
 		m.match = game.NewSoloMatchWithLanguage(m.settings.Nickname, m.language())
 	}
@@ -46,14 +47,14 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.match = game.NewSoloMatchWithLanguage(m.settings.Nickname, m.language())
 			m.hasLastMoveDir = false
 			m.lastAimArrowAt = time.Time{}
-			m.status = m.tr("已重新开始 Solo Mode。开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Solo Mode restarted. Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
-			return m, tea.Batch(soloTickCmd(m.soloTickInterval()), m.openingCountdownBell(m.match.OpeningCountdownRemaining()))
+			m.status = m.tr("已重新开始 Solo Mode。", "Solo Mode restarted.")
+			return m, m.soloTickCmd()
 		}
 		m.status = soloOutcomeStatusDetailed(m.match.Outcome(), m.match.Extracted(), m.match.LocalPlayer().LootValue, m.english())
 		return m, nil
 	}
 	if m.match.OpeningCountdownRemaining() > 0 {
-		m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
+		m.status = ""
 		return m, nil
 	}
 
@@ -66,14 +67,6 @@ func (m Model) updateSolo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	switch key {
-	case "w":
-		m.moveLocal(game.DirectionNorth)
-	case "a":
-		m.moveLocal(game.DirectionWest)
-	case "s":
-		m.moveLocal(game.DirectionSouth)
-	case "d":
-		m.moveLocal(game.DirectionEast)
 	case "W":
 		m.dashLocal(game.DirectionNorth)
 	case "A":
@@ -123,11 +116,11 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if m.match.OpeningCountdownRemaining() > 0 {
-		m.status = m.tr("开场倒计时中：先确认你的 ▲ 标识和敌方 ☠ 位置。", "Opening countdown: confirm your ▲ marker and enemy ☠ positions.")
+		m.status = ""
 		return m, nil
 	}
 
-	mouse := tea.MouseEvent(msg)
+	mouse := msg.Mouse()
 	mapX, mapY, ok := m.mouseToMapCell(mouse, m.match.Map())
 	if !ok {
 		return m, nil
@@ -140,12 +133,12 @@ func (m Model) updateSoloMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		m.match.SetLocalAim(game.DirectionFromDelta(dx, dy))
 	}
 
-	if mouse.Action == tea.MouseActionPress {
+	if _, clicked := msg.(tea.MouseClickMsg); clicked {
 		switch mouse.Button {
-		case tea.MouseButtonLeft:
+		case tea.MouseLeft:
 			m.status = m.fireStatus(m.match.FireLocal())
 			return m, nil
-		case tea.MouseButtonRight:
+		case tea.MouseRight:
 			m.dashLocal(m.match.LocalPlayer().Aim)
 			return m, nil
 		}
@@ -192,20 +185,7 @@ func (m Model) soloView() string {
 		return "Solo Mode\n\nStarting match..."
 	}
 
-	mapLines := m.renderMap()
-	panelLines := m.renderStatusPanel()
-
-	var b strings.Builder
-	if banner := openingCountdownBannerForLanguage("Solo", localIdentityTextForLanguage(m.match.LocalPlayer().Nickname, m.english()), m.match.OpeningCountdownRemaining(), m.english()); banner != "" {
-		b.WriteString(banner)
-		b.WriteByte('\n')
-	}
-	b.WriteString(dashboardMapTitleStyle.Render(m.tr("MAP / 地图", "MAP")))
-	b.WriteString("  ")
-	b.WriteString(hudMutedStyle.Render(m.tr("Solo Mode · 烽火地带（零号大坝）", "Solo Mode · Hazard Ops (Zero Dam)")))
-	b.WriteByte('\n')
-	writeMatchColumns(&b, mapLines, panelLines, m.match.Map().Width, m.matchMapCellWidth())
-	return strings.TrimRight(b.String(), "\n")
+	return m.dashboard(m.renderMap(), m.renderStatusPanel(), m.match.Map().Width, "Solo Mode", m.match.LocalPlayer().Nickname, m.match.OpeningCountdownRemaining())
 }
 
 func (m Model) renderMap() []string {
@@ -235,6 +215,7 @@ func (m Model) renderMap() []string {
 	})
 
 	state := tacticalMapState{
+		FX:               m.fx,
 		Arena:            arena,
 		Tracers:          m.match.Tracers(),
 		DashTrails:       m.match.DashTrails(),
@@ -264,7 +245,6 @@ func (m Model) renderMap() []string {
 			return renderTacticalMapState(state)
 		}
 	}
-	state.Overlay = openingCountdownMapTextForLanguage(m.match.OpeningCountdownRemaining(), m.english())
 	return renderTacticalMapState(state)
 }
 
@@ -281,13 +261,10 @@ func (m Model) renderStatusPanel() []string {
 	local := m.match.LocalPlayer()
 	events := m.match.Events()
 	totalOpponents := len(m.match.ComputerOpponents())
-	compact := m.useCompactMatchMap()
+
 	active := m.match.Outcome() == game.OutcomeActive
 
 	lines := []string{dashboardPlayerTitleStyle.Render(m.tr("PLAYER / 本地状态", "PLAYER"))}
-	if m.match.OpeningCountdownRemaining() > 0 {
-		lines = append(lines, hudWarnStyle.Render(openingCountdownPanelTextForLanguage(local.Nickname, m.match.OpeningCountdownRemaining(), m.english())))
-	}
 	if banner := soloOutcomeBannerDetailed(m.match.Outcome(), m.match.Extracted(), m.english()); banner != "" {
 		style := hudBadStyle
 		if m.match.Outcome() == game.OutcomeVictory {
@@ -296,37 +273,7 @@ func (m Model) renderStatusPanel() []string {
 		lines = append(lines, style.Render(banner))
 	}
 
-	hpBar := renderMeterBar(local.Health, game.StartingHealth, 6, healthMeterStyle(local.Health, game.StartingHealth))
-	armorBar := renderMeterBar(local.Armor, game.MaxArmor, 4, meterArmorStyle)
-	ammoPips := renderAmmoPips(local.AmmoCurrent, local.AmmoMax)
-
-	localBadge := tacticalLocalStyle.Render(" " + filledDirectionGlyph(local.Aim) + " ")
-	localCoord := hudWarnStyle.Render(fmt.Sprintf("(%d,%d)", local.Position.X+1, local.Position.Y+1))
-	if compact {
-		lines = append(lines,
-			fmt.Sprintf("%s%s %s %s%d/%d %s", hudLabelStyle.Render(m.tr("本地 Player: ", "Local Player: ")), local.Nickname, localCoord, m.tr("护甲:", "AP:"), local.Armor, game.MaxArmor, armorBar),
-			fmt.Sprintf(m.tr("生命值: %d/%d %s  弹药: %d/%d", "Health: %d/%d %s  Ammo: %d/%d"), local.Health, game.StartingHealth, hpBar, local.AmmoCurrent, local.AmmoMax),
-		)
-	} else {
-		lines = append(lines,
-			hudLabelStyle.Render(m.tr("本地 Player: ", "Local Player: "))+localBadge+" "+local.Nickname+" "+localCoord+fmt.Sprintf("  %s %d/%d %s", m.tr("护甲:", "Armor:"), local.Armor, game.MaxArmor, armorBar),
-			fmt.Sprintf(m.tr("生命值: %d/%d %s  弹药: %d/%d %s", "Health: %d/%d %s  Ammo: %d/%d %s"), local.Health, game.StartingHealth, hpBar, local.AmmoCurrent, local.AmmoMax, ammoPips),
-		)
-	}
-	if active {
-		staminaBar := renderMeterBar(local.Stamina, game.MaxStamina, 5, meterStamStyle)
-		if !compact {
-			lines = append(lines, renderWeaponRig(local.Reloading, local.ReloadRemaining, local.CooldownRemaining, local.AmmoCurrent, local.AmmoMax, local.Aim, m.english()))
-		}
-		lines = append(lines,
-			fmt.Sprintf("%s %s %d%%  %s  %s", m.tr("体力:", "Stam:"), staminaBar, local.Stamina, reconStatusText(local.ReconCooldown, m.english()), aimLockStatusText(m.aimLock, m.english())),
-			extractionStatusLine(local.ExtractionProgress, local.Extracted, local.LootValue, local.LootCount, m.match.Map().HasExtractionZone(), compact, m.english()),
-		)
-	}
-
-	if !compact {
-		lines = append(lines, "", dashboardAlertsTitleStyle.Render(m.tr("提醒 / 态势", "ALERTS")), m.tr("当前提示: ", "Status: ")+m.status)
-	}
+	lines = append(lines, m.playerHUD(local, m.match.Map().HasExtractionZone())...)
 	if !local.Alive {
 		lines = append(lines, hudBadStyle.Render(m.tr("你已被淘汰，不能继续行动。按 Esc 返回主菜单，按 Ctrl+C 退出。", "You have been eliminated and cannot act. Press Esc for main menu, Ctrl+C to quit.")))
 	}
@@ -334,53 +281,14 @@ func (m Model) renderStatusPanel() []string {
 		lines = append(lines, hudBadStyle.Render(alert))
 	}
 
-	unitLegend := styledSoloUnitLegend(m.english(), m.matchMapCellWidth())
-	tileLegend := m.tr("█ Wall | ▰ Half Cover | × 轨迹 | !! 命中 | K! 击杀 | ## 阻挡 | × 已淘汰", "█ Wall | ▰ Half Cover | × trail | !! hit | K! kill | ## blocked | × down")
-	itemLegend := styledItemLegend(m.english(), m.matchMapCellWidth())
-	if m.matchMapCellWidth() != tacticalCellWidth {
-		tileLegend = m.tr("█墙 ▰掩体 ×轨迹 !!命中 K!击杀 ##阻挡 ×淘汰", "█wall ▰cover ×trail !!hit K!kill ##block ×down")
-	}
-	lines = append(lines,
-		fmt.Sprintf(m.tr("%s  瞄准: %s  淘汰数: %d", "%s  Aim: %s  Eliminations: %d"), weaponReloadLine(local.Reloading, local.ReloadRemaining, local.CooldownRemaining, m.english()), local.Aim.String(), local.Eliminations),
-	)
+	lines = append(lines, fmt.Sprintf(m.tr("对局结果: %s  Computer Opponents: %d/%d", "Outcome: %s  Computer Opponents: %d/%d"), m.match.Outcome().String(), m.match.AliveOpponentCount(), totalOpponents))
 	if active {
-		lines = append(lines, m.tr("道具栏: ", "Inventory: ")+inventorySummaryForLanguage(local.Inventory, m.english()))
-	}
-	lines = append(lines,
-		fmt.Sprintf(m.tr("对局结果: %s  Computer Opponents: %d/%d", "Outcome: %s  Computer Opponents: %d/%d"), m.match.Outcome().String(), m.match.AliveOpponentCount(), totalOpponents),
-		unitLegend,
-		hudMutedStyle.Render(tileLegend),
-	)
-	if itemLegend != "" {
-		lines = append(lines, itemLegend)
-	}
-	if !active {
+		lines = append(lines, m.legend()...)
+	} else {
 		lines = append(lines, settlementLinesForLanguage(m.match.Settlement(), m.match.LocalPlayer().ID, m.english())...)
 		lines = append(lines, hudGoodStyle.Render(m.tr("重新开游戏：R 重开，Enter 重开，Esc 返回主界面。", "Restart match: R or Enter restarts, Esc returns to main menu.")))
-	} else {
-		lines = append(lines, "")
 	}
-	lines = append(lines,
-		dashboardCombatTitleStyle.Render(m.tr("COMBAT / 战斗反馈", "COMBAT"))+"  "+combatSummaryFromEventsForLanguage(events, local.Health, local.Alive, m.english()),
-		dashboardEventsTitleStyle.Render(m.tr("EVENTS / 事件日志", "EVENTS")),
-	)
-
-	eventRows := 7
-	if active && !compact {
-		eventRows = 8
-	}
-	if !active {
-		eventRows = 7
-	}
-	for i := 0; i < eventRows; i++ {
-		line := ""
-		if i < len(events) {
-			line += styleEvent(events[i])
-		}
-		lines = append(lines, line)
-	}
-
-	return lines
+	return append(lines, m.eventHUD(events, combatSummaryFromEventsForLanguage(events, local.Health, local.Alive, m.english()))...)
 }
 
 func combatSummaryFromEvents(events []string, health int, alive bool) string {
@@ -763,12 +671,4 @@ func soloOutcomeStatusDetailed(outcome game.Outcome, extracted bool, lootValue i
 		}
 		return "Solo match 进行中。"
 	}
-}
-
-func (m Model) soloMapOriginY() int {
-	y := 4
-	if len(m.warnings) > 0 {
-		y += len(m.warnings) + 1
-	}
-	return y
 }

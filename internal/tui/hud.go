@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/jonaxliang/alpha-force-cli/internal/game"
 	"github.com/jonaxliang/alpha-force-cli/internal/i18n"
@@ -105,7 +106,7 @@ func styledItemLegend(english bool, cellWidth int) string {
 			legendMedStyle.Render("+M Medkit") + sep +
 			legendSmokeStyle.Render("~S Smoke") + sep +
 			legendArmorStyle.Render("[A Armor") + sep +
-			legendFragStyle.Render("*F Frag") + sep +
+			legendFragStyle.Render("*F Frag") + "\n" +
 			legendGoldStyle.Render("$G Gold") + sep +
 			legendIntelStyle.Render("◈I Intel") + sep +
 			legendTagStyle.Render("◆D Tag")
@@ -114,7 +115,7 @@ func styledItemLegend(english bool, cellWidth int) string {
 		legendMedStyle.Render("+M 医疗包") + sep +
 		legendSmokeStyle.Render("~S 烟雾弹") + sep +
 		legendArmorStyle.Render("[A 护甲") + sep +
-		legendFragStyle.Render("*F 手雷") + sep +
+		legendFragStyle.Render("*F 手雷") + "\n" +
 		legendGoldStyle.Render("$G 金砖") + sep +
 		legendIntelStyle.Render("◈I 情报") + sep +
 		legendTagStyle.Render("◆D 铭牌")
@@ -336,4 +337,95 @@ func writeMatchColumns(b *strings.Builder, mapLines, panelLines []string, arenaW
 		}
 		b.WriteByte('\n')
 	}
+}
+
+func (m Model) playerHUD(p game.Combatant, hasZone bool) []string {
+	en := m.english()
+	hp := renderMeterBar(p.Health, game.StartingHealth, 8, healthMeterStyle(p.Health, game.StartingHealth))
+	ap := renderMeterBar(p.Armor, game.MaxArmor, 5, meterArmorStyle)
+	stamina := renderMeterBar(p.Stamina, game.MaxStamina, 5, meterStamStyle)
+	return []string{
+		fmt.Sprintf("%s %s  (%d,%d)   %s %d", tacticalLocalStyle.Render(" "+filledDirectionGlyph(p.Aim)+" "), ansi.Truncate(p.Nickname, 20, "…"), p.Position.X+1, p.Position.Y+1, m.tr("淘汰数:", "Kills:"), p.Eliminations),
+		fmt.Sprintf(m.tr("生命值: %d/%d %s   护甲: %d/%d %s", "Health: %d/%d %s   Armor: %d/%d %s"), p.Health, game.StartingHealth, hp, p.Armor, game.MaxArmor, ap),
+		fmt.Sprintf("%s %s %d%%  %s  %s", m.tr("体力:", "ST:"), stamina, p.Stamina, reconStatusText(p.ReconCooldown, en), aimLockStatusText(m.aimLock, en)),
+		renderWeaponRig(p.Reloading, p.ReloadRemaining, p.CooldownRemaining, p.AmmoCurrent, p.AmmoMax, p.Aim, en),
+		fmt.Sprintf(m.tr("弹药: %d/%d   %s", "Ammo: %d/%d   %s"), p.AmmoCurrent, p.AmmoMax, weaponReloadLine(p.Reloading, p.ReloadRemaining, p.CooldownRemaining, en)),
+		extractionStatusLine(p.ExtractionProgress, p.Extracted, p.LootValue, p.LootCount, hasZone, m.useCompactMatchMap(), en),
+		m.tr("道具栏: ", "Inventory: ") + inventorySummaryForLanguage(p.Inventory, en),
+	}
+}
+
+func (m Model) legend() []string {
+	w := m.matchMapCellWidth()
+	units := styledSoloUnitLegend(m.english(), w)
+	if m.screen == screenOnline {
+		units = styledOnlineUnitLegend(m.english(), w)
+	}
+	tiles := m.tr("█ 墙  ▰ 掩体  ━ 轨迹  ✧ 命中  K! 击杀  ## 阻挡", "█ wall  ▰ cover  ━ trail  ✧ hit  K! kill  ## block")
+	lines := []string{units, hudMutedStyle.Render(tiles)}
+	if items := styledItemLegend(m.english(), w); items != "" {
+		lines = append(lines, strings.Split(items, "\n")...)
+	}
+	return lines
+}
+
+func (m Model) eventHUD(events []string, summary string) []string {
+	lines := []string{"", dashboardCombatTitleStyle.Render(m.tr("COMBAT / 战斗反馈", "COMBAT")) + "  " + summary, dashboardEventsTitleStyle.Render(m.tr("EVENTS / 事件日志", "EVENTS"))}
+	for _, e := range events {
+		if strings.HasPrefix(e, "开场倒计时") || strings.HasPrefix(e, "Opening countdown") ||
+			e == "倒计时结束，行动开始。" || e == "Countdown complete. Action begins." {
+			continue
+		}
+		if len(lines) >= 10 {
+			break
+		}
+		lines = append(lines, styleEvent(e))
+	}
+	return lines
+}
+
+func (m Model) dashboard(mapLines, panel []string, width int, mode, nickname string, remaining time.Duration) string {
+	var b strings.Builder
+	w := m.dashboardWidth(width)
+	sound := m.tr("M 音效 开", "M SFX ON")
+	if m.settings.Muted {
+		sound = m.tr("M 音效 关", "M SFX OFF")
+	}
+	brand := appHeaderTitle()
+	if !m.fx.hurt.IsZero() && m.fx.now.Sub(m.fx.hurt) < 200*time.Millisecond {
+		brand = tacticalHitImpactStyle.Render(ansi.Strip(brand))
+	}
+	title := brand + "   " + dashboardMapTitleStyle.Render(m.tr("MAP / 地图", "MAP")) + "  " + mode
+	b.WriteString(title + strings.Repeat(" ", max(1, w-lipgloss.Width(title)-lipgloss.Width(sound))) + hudGoodStyle.Render(sound) + "\n")
+	status := m.status
+	if remaining > 0 {
+		status, panel = m.openingHUD(w, nickname, remaining, panel)
+	} else if m.fx.now.Before(m.fx.startUntil) && status == "" {
+		status = launchStyle.Width(w).Align(lipgloss.Center).Render(m.tr("行动开始！  WASD 移动   方向键瞄准   空格开火", "GO!  WASD to move   Arrows to aim   Space to fire"))
+	}
+	b.WriteString(ansi.Truncate(status, w, "…") + "\n")
+	for _, warning := range m.warnings {
+		b.WriteString(ansi.Truncate("! "+warning, w, "…") + "\n")
+	}
+	panelWidth := w - tacticalMapGridOffsetX - width*m.matchMapCellWidth() - 5
+	footerRows := 2
+
+	if m.height > 0 {
+		panel = panel[:min(len(panel), max(0, m.height-strings.Count(b.String(), "\n")-footerRows))]
+	}
+	for i, line := range panel {
+		panel[i] = ansi.Truncate(line, panelWidth, "…")
+	}
+	writeMatchColumns(&b, mapLines, panel, width, m.matchMapCellWidth())
+
+	b.WriteString(dashboardControlsTitleStyle.Render(m.tr("CONTROLS / 操作", "CONTROLS")) + "  " + hudGoodStyle.Render(m.tr("WASD 移动  Shift/Z 冲刺  C 锁瞄  方向键/QE 瞄准  X 侦察", "WASD move  Shift/Z dash  C lock  Arrows/QE aim  X recon")))
+	b.WriteString("\n" + hudGoodStyle.Render(m.tr("Space/F 开火  R 装弹  1-5 道具  Esc 返回", "Space/F fire  R reload  1-5 item  Esc menu")))
+	return centerBlock(b.String(), m.width)
+}
+
+func (m Model) dashboardWidth(width int) int {
+	if m.width <= 0 {
+		return 180
+	}
+	return min(m.width, max(100, tacticalMapGridOffsetX+width*m.matchMapCellWidth()+5+72))
 }

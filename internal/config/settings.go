@@ -17,6 +17,7 @@ const (
 )
 
 type Settings struct {
+	Muted         bool          `json:"muted,omitempty"`
 	Nickname      string        `json:"nickname"`
 	DefaultPort   int           `json:"default_port"`
 	MouseInput    bool          `json:"mouse_input"`
